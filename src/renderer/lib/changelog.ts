@@ -27,6 +27,18 @@ type HistoricalChange = Omit<Change, "type"> & {
 
 const changelogHistory: { version: string; changes: HistoricalChange[] }[] = [
   {
+    version: "2.9.2",
+    changes: [
+      {
+        type: "fix",
+        title: "🐞 버그 수정",
+        items: [
+          "시리즈 자동 생성에서 여러 언어로 적힌 제목을 각각 비교해, 같은 작가의 회차가 언어별로 흩어져 있어도 공통 제목이 있으면 한 시리즈로 묶습니다.",
+        ],
+      },
+    ],
+  },
+  {
     version: "2.9.1",
     changes: [
       {
