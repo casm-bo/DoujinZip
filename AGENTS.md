@@ -47,3 +47,4 @@ Wait for my approval before invoking any Superpowers workflow.
 - Put layout, scaling, language-list presentation, controls, and visual contrast under `UI 개선`, rather than separate screen or language categories.
 - Keep entries concise and user-facing. Use the same approved wording in the app changelog and release notes; Android also updates `CHANGELOG.md`.
 - Show the proposed changelog to the user and obtain approval before version commits, tags, or release publication. Approval of the wording authorizes the requested release to proceed.
+- Use `vx.y.z` release tags. Increment `x` for an overhaul and reset `y` and `z` to zero. Increment `y` for a substantial feature update and reset `z` to zero. Increment `z` for bug fixes and UI adjustments.
