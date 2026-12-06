@@ -1,5 +1,13 @@
+const categoryTitles = {
+  feature: "✨ 기능",
+  fix: "🐞 버그 수정",
+  ui: "🎨 UI 개선",
+} as const;
+
+type Category = keyof typeof categoryTitles;
+
 export interface Change {
-  type: "feature" | "fix" | "refactor" | "etc";
+  type: Category;
   title: string;
   items: string[];
 }
@@ -13,7 +21,11 @@ export interface Changelog {
  * 버전별 변경 내역 데이터.
  * 최신 버전이 배열의 가장 위에 위치해야 합니다.
  */
-export const changelogData: Changelog[] = [
+type HistoricalChange = Omit<Change, "type"> & {
+  type: Category | "refactor" | "etc";
+};
+
+const changelogHistory: { version: string; changes: HistoricalChange[] }[] = [
   {
     version: "2.9.1",
     changes: [
@@ -133,7 +145,7 @@ export const changelogData: Changelog[] = [
     version: "2.7.0",
     changes: [
       {
-        type: "etc",
+        type: "feature",
         title: "⚠️ 업데이트 전 확인: 앱 데이터 폴더 분리",
         items: [
           "원본 앱과 충돌하지 않도록 데이터 폴더를 doujin-menu에서 doujinzip으로 분리했습니다. 기존 데이터는 자동 이전하지 않습니다.",
@@ -209,7 +221,7 @@ export const changelogData: Changelog[] = [
         ],
       },
       {
-        type: "etc",
+        type: "feature",
         title: "⚠️ 대용량 다운로드와 이전 임시파일 안내",
         items: [
           "RAM 대기열은 한 작품 단위입니다. 디스크 기록이 느리거나 작품 용량이 크면 메모리 사용량이 커질 수 있습니다.",
@@ -230,7 +242,7 @@ export const changelogData: Changelog[] = [
     version: "2.5.1",
     changes: [
       {
-        type: "etc",
+        type: "feature",
         title: "⚠️ 설치 전 필독: 데이터 백업과 앱 전환",
         items: [
           "설치 식별자가 변경되었습니다. 전환 전 기존 앱에서 데이터를 백업하고 작품 원본 파일도 별도로 보관하세요.",
@@ -604,7 +616,7 @@ export const changelogData: Changelog[] = [
         ],
       },
       {
-        type: "etc",
+        type: "fix",
         title: "🔧 보안 및 호환성 개선",
         items: [
           "데스크톱 앱의 화면 격리와 미디어 로딩 보안을 강화하고 데이터 복원 및 창 동작의 안정성을 개선했습니다.",
@@ -645,7 +657,7 @@ export const changelogData: Changelog[] = [
         ],
       },
       {
-        type: "etc",
+        type: "feature",
         title: "🚀 성능 개선",
         items: [
           "앱 시작 시 자동으로 실행되는 라이브러리 스캔에서, 변경되지 않은 ZIP/CBZ 파일은 다시 열지 않고 건너뛰도록 개선되었습니다. (수동으로 전체 재스캔할 때는 모든 파일을 새로 스캔합니다)",
@@ -842,7 +854,7 @@ export const changelogData: Changelog[] = [
         ],
       },
       {
-        type: "etc",
+        type: "feature",
         title: "🚀 성능 개선",
         items: ["라이브러리 스캔 시 메모리 사용량을 최적화했습니다."],
       },
@@ -860,7 +872,7 @@ export const changelogData: Changelog[] = [
         ],
       },
       {
-        type: "etc",
+        type: "feature",
         title: "🚀 성능 개선",
         items: [
           "검색 자동완성 성능을 최적화했습니다.",
@@ -997,7 +1009,7 @@ export const changelogData: Changelog[] = [
     version: "1.9.2",
     changes: [
       {
-        type: "etc",
+        type: "feature",
         title: "📝 기타",
         items: ["시리즈 감지 기능을 개선했습니다."],
       },
@@ -1393,7 +1405,7 @@ export const changelogData: Changelog[] = [
         items: ["긴 파일 경로를 처리하지 못하던 문제를 수정했습니다."],
       },
       {
-        type: "etc",
+        type: "fix",
         title: "📝 기타",
         items: ["다운로더 단축키 간섭 문제를 수정했습니다."],
       },
@@ -1449,6 +1461,37 @@ export const changelogData: Changelog[] = [
     ],
   },
 ] as const;
+
+export const changelogData: Changelog[] = changelogHistory.map(
+  ({ version, changes }) => {
+    const itemsByCategory: Record<Category, string[]> = {
+      feature: [],
+      fix: [],
+      ui: [],
+    };
+    for (const change of changes) {
+      // Historical titles sometimes identify UI sections filed under another type.
+      const category =
+        change.title.startsWith("🎨") || change.type === "etc"
+          ? "ui"
+          : change.type === "refactor"
+            ? "feature"
+            : change.type;
+      itemsByCategory[category].push(...change.items);
+    }
+    const categories: Category[] = ["feature", "fix", "ui"];
+    return {
+      version,
+      changes: categories
+        .filter((type) => itemsByCategory[type].length > 0)
+        .map((type) => ({
+          type,
+          title: categoryTitles[type],
+          items: itemsByCategory[type],
+        })),
+    };
+  },
+);
 
 /**
  * 특정 버전 또는 최신 버전의 변경 내역을 가져옵니다.
