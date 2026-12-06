@@ -83,35 +83,73 @@ function sortAndIndexBooks(booksWithScore: BookWithScore[]): void {
 const MAX_GROUP_SIZE = 500;
 
 const ANDROID_TITLE_SIMILARITY_THRESHOLD = 0.82;
-
-function androidSeriesDisplayStem(title: string): string {
-  return title
-    .replace(/^\s*\[[^\]]+\]\s*/u, "")
-    .replace(
-      /\s*(?:[-_ ]*(?:vol(?:ume)?|ch(?:apter)?|episode|ep|part|권|화|장)\.?\s*)?#?[0-9０-９]+(?:\.[0-9]+)?\s*$/iu,
-      "",
-    )
-    .replace(/^[\s\-_.:]+|[\s\-_.:]+$/gu, "");
-}
-
-function androidSeriesComparisonStem(title: string): string {
-  return androidSeriesDisplayStem(title)
-    .replace(/\b(?:vol(?:ume)?|ch(?:apter)?|episode|ep|part)\.?\b/giu, " ")
-    .replace(/(?:전|중|후|상|하)편|완결|특별편|외전/gu, " ")
-    .replace(/[0-9０-９]+/gu, " ")
-    .trim();
-}
+const episodeSuffix =
+  /(?:\b(?:vol(?:ume)?|ch(?:apter)?|episode|ep|part)\.?\s*#?(\d{1,3}(?:\.\d+)?)|(?<!\d)(?:第|제)?\s*(\d{1,3}(?:\.\d+)?)\s*(?:[화권장話巻章回]|[전중후상하]편|완결|특별편|외전)|[\s_#-]+#?(\d{1,3}(?:\.\d+)?))\s*$/iu;
+const genericTitles = new Set([
+  "외전",
+  "완결",
+  "특별편",
+  "전편",
+  "중편",
+  "후편",
+  "상편",
+  "하편",
+  "extra",
+  "special",
+  "finale",
+]);
 
 function normalizeAndroidSeriesText(value: string): string {
-  return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  return value
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+function parseAndroidSeriesTitle(book: Book) {
+  const aliases = new Map<
+    string,
+    { display: string; key: string; numbers: string }
+  >();
+  const episodes = new Set<number>();
+  for (const part of book.title.normalize("NFKC").split("|")) {
+    const title = part.replace(/^\s*\[[^\]]+\]\s*/u, "").trim();
+    const suffix = title.match(episodeSuffix);
+    const display = (suffix ? title.slice(0, suffix.index) : title).replace(
+      /^[\s\-_.:]+|[\s\-_.:]+$/gu,
+      "",
+    );
+    const key = normalizeAndroidSeriesText(display);
+    if (suffix) episodes.add(Number(suffix[1] ?? suffix[2] ?? suffix[3]));
+    if (
+      Array.from(key).length >= 2 &&
+      !genericTitles.has(key) &&
+      !aliases.has(key)
+    ) {
+      aliases.set(key, {
+        display,
+        key,
+        numbers: (key.match(/\d+/gu) ?? []).join("|"),
+      });
+    }
+  }
+  const artists = new Map<string, string>();
+  for (const artist of book.artists ?? []) {
+    const key = normalizeAndroidSeriesText(artist.name);
+    if (key) artists.set(key, artist.name);
+  }
+  return {
+    book,
+    aliases: [...aliases.values()],
+    artists,
+    episode: episodes.size === 1 ? [...episodes][0] : null,
+  };
 }
 
 function androidDiceSimilarity(left: string, right: string): number {
   if (left === right) return 1;
   const leftChars = Array.from(left);
   const rightChars = Array.from(right);
-  if (leftChars.length < 2 || rightChars.length < 2) return 0;
-
   const leftBigrams = new Map<string, number>();
   for (let index = 0; index < leftChars.length - 1; index += 1) {
     const bigram = leftChars[index] + leftChars[index + 1];
@@ -131,127 +169,85 @@ function androidDiceSimilarity(left: string, right: string): number {
   return (2 * intersection) / (leftChars.length + rightChars.length - 2);
 }
 
-function androidTrailingSeriesNumber(value: string): number | null {
-  const match = value.match(/([0-9]+)\D*$/u);
-  return match ? Number.parseInt(match[1], 10) : null;
-}
-
-function shareAndroidNormalizedArtist(left: Book, right: Book): string | null {
-  const leftArtists = new Map(
-    (left.artists ?? [])
-      .map(
-        (artist) =>
-          [normalizeAndroidSeriesText(artist.name), artist.name] as const,
-      )
-      .filter(([normalized]) => normalized.length > 0),
-  );
-  for (const artist of right.artists ?? []) {
-    const normalized = normalizeAndroidSeriesText(artist.name);
-    if (leftArtists.has(normalized))
-      return leftArtists.get(normalized) ?? artist.name;
-  }
-  return null;
-}
-
-/** Android 앱과 동일한 고정 규칙으로 아직 시리즈에 속하지 않은 책을 묶습니다. */
+/** Android 앱과 동일하게, 같은 대표작의 제목과 직접 일치하는 책을 묶습니다. */
 export async function detectAndroidStyleSeriesCandidates(
   books: Book[],
   existingSeriesNames: Iterable<string> = [],
 ): Promise<DetectionResult> {
   const startTime = Date.now();
-  const parent = books.map((_, index) => index);
-  const find = (index: number): number => {
-    let root = index;
-    while (parent[root] !== root) root = parent[root];
-    while (parent[index] !== index) {
-      const next = parent[index];
-      parent[index] = root;
-      index = next;
-    }
-    return root;
-  };
-  const union = (left: number, right: number) => {
-    const leftRoot = find(left);
-    const rightRoot = find(right);
-    if (leftRoot !== rightRoot) parent[rightRoot] = leftRoot;
-  };
-
-  for (let left = 0; left < books.length; left += 1) {
-    for (let right = left + 1; right < books.length; right += 1) {
-      if (!shareAndroidNormalizedArtist(books[left], books[right])) continue;
-      const leftStem = normalizeAndroidSeriesText(
-        androidSeriesComparisonStem(books[left].title),
-      );
-      const rightStem = normalizeAndroidSeriesText(
-        androidSeriesComparisonStem(books[right].title),
-      );
-      if (leftStem.length < 2 || rightStem.length < 2) continue;
-      if (
-        leftStem === rightStem ||
-        androidDiceSimilarity(leftStem, rightStem) >=
-          ANDROID_TITLE_SIMILARITY_THRESHOLD
-      ) {
-        union(left, right);
-      }
-    }
-  }
-
-  const groupedIndexes = new Map<number, number[]>();
-  books.forEach((_, index) => {
-    const root = find(index);
-    const group = groupedIndexes.get(root) ?? [];
-    group.push(index);
-    groupedIndexes.set(root, group);
-  });
-
+  const remaining = books
+    .filter(
+      (book) =>
+        book.series_collection_id == null &&
+        book.type?.trim().toLowerCase() !== "webtoon" &&
+        !book.tags?.some(({ name }) => name.trim().toLowerCase() === "webtoon"),
+    )
+    .map(parseAndroidSeriesTitle)
+    .filter(({ aliases, artists }) => aliases.length > 0 && artists.size > 0)
+    .sort(
+      (left, right) =>
+        right.aliases.length - left.aliases.length ||
+        left.book.id - right.book.id,
+    );
+  const groupedIds = new Set<number>();
   const usedNames = new Set(existingSeriesNames);
   const candidates: SeriesCandidate[] = [];
-  for (const indexes of groupedIndexes.values()) {
-    if (indexes.length < 2) continue;
-    const groupedBooks = indexes.map((index) => books[index]);
-    const baseName =
-      androidSeriesDisplayStem(groupedBooks[0].title) || groupedBooks[0].title;
+  for (const anchor of remaining) {
+    if (groupedIds.has(anchor.book.id)) continue;
+    let commonArtists = [...anchor.artists.keys()];
+    const group = [anchor];
+    for (const candidate of remaining) {
+      if (candidate === anchor || groupedIds.has(candidate.book.id)) continue;
+      const sharedArtists = commonArtists.filter((artist) =>
+        candidate.artists.has(artist),
+      );
+      if (sharedArtists.length === 0) continue;
+      const titleMatches = anchor.aliases.some((left) =>
+        candidate.aliases.some(
+          (right) =>
+            left.numbers === right.numbers &&
+            androidDiceSimilarity(left.key, right.key) >=
+              ANDROID_TITLE_SIMILARITY_THRESHOLD,
+        ),
+      );
+      if (!titleMatches) continue;
+      commonArtists = sharedArtists;
+      group.push(candidate);
+    }
+    if (group.length < 2) continue;
+    group.forEach(({ book }) => groupedIds.add(book.id));
+
+    const baseName = anchor.aliases.map(({ display }) => display).join(" | ");
     let seriesName = baseName;
     let suffix = 2;
     while (usedNames.has(seriesName)) {
-      seriesName = `${baseName} (${suffix})`;
+      seriesName = baseName + " (" + suffix + ")";
       suffix += 1;
     }
     usedNames.add(seriesName);
-
-    groupedBooks.sort((left, right) => {
-      const leftNumber = androidTrailingSeriesNumber(left.title);
-      const rightNumber = androidTrailingSeriesNumber(right.title);
-      if (
-        leftNumber !== null &&
-        rightNumber !== null &&
-        leftNumber !== rightNumber
-      )
-        return leftNumber - rightNumber;
-      if (leftNumber !== null && rightNumber === null) return -1;
-      if (leftNumber === null && rightNumber !== null) return 1;
-      return left.title.localeCompare(right.title, undefined, {
-        sensitivity: "base",
-      });
-    });
-
-    const sharedArtist = shareAndroidNormalizedArtist(
-      groupedBooks[0],
-      groupedBooks[1],
+    group.sort(
+      (left, right) =>
+        (left.episode ?? Infinity) - (right.episode ?? Infinity) ||
+        left.book.title.localeCompare(right.book.title, undefined, {
+          sensitivity: "base",
+        }) ||
+        left.book.id - right.book.id,
     );
+
     candidates.push({
       seriesName,
       confidence: 1,
       detectionReason: [
         { type: "title_pattern", pattern: baseName },
-        ...(sharedArtist
-          ? [{ type: "artist_match" as const, artistName: sharedArtist }]
-          : []),
+        {
+          type: "artist_match",
+          artistName: anchor.artists.get(commonArtists[0])!,
+        },
       ],
-      books: groupedBooks.map((book, index) => ({
+      books: group.map(({ book, episode }, index) => ({
         book,
         confidence: 1,
-        volumeNumber: androidTrailingSeriesNumber(book.title),
+        volumeNumber: episode,
         orderIndex: index + 1,
       })),
     });

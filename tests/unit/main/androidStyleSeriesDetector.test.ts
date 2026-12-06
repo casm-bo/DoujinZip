@@ -42,6 +42,55 @@ describe("Android-compatible desktop series detection", () => {
     expect(result.candidates).toHaveLength(0);
   });
 
+  it("uses a multilingual representative even when it is listed last", async () => {
+    const artist = ["fixture artist"];
+    const result = await detectAndroidStyleSeriesCandidates([
+      book(2, "Moonlit Garden ch2", artist),
+      book(3, "달빛 정원 3화", artist),
+      book(4, "月光庭園 第4話", artist),
+      book(9, "달빛 정원 ｜ Moonlit Garden Ch. 1 | 月光庭園 第1話", artist),
+    ]);
+    expect(result.candidates).toHaveLength(1);
+    expect(result.candidates[0].seriesName).toBe(
+      "달빛 정원 | Moonlit Garden | 月光庭園",
+    );
+    expect(
+      result.candidates[0].books.map(({ book, volumeNumber }) => [
+        book.id,
+        volumeNumber,
+      ]),
+    ).toEqual([
+      [9, 1],
+      [2, 2],
+      [3, 3],
+      [4, 4],
+    ]);
+  });
+
+  it("does not guess translations, ignore title numbers, or group by generic labels", async () => {
+    const artist = ["fixture artist"];
+    const result = await detectAndroidStyleSeriesCandidates([
+      book(1, "달빛 정원 1", artist),
+      book(2, "Moonlit Garden ch2", artist),
+      book(3, "Planet 1984 Chronicles Ch. 1 | 외전", artist),
+      book(4, "Planet 1985 Chronicles Ch. 2 | 외전", artist),
+    ]);
+    expect(result.candidates).toEqual([]);
+  });
+
+  it("skips webtoons and books that already belong to a series", async () => {
+    const artist = ["fixture artist"];
+    const result = await detectAndroidStyleSeriesCandidates([
+      book(1, "Moonlit Garden Ch. 1", artist),
+      { ...book(2, "Moonlit Garden Ch. 2", artist), series_collection_id: 1 },
+      {
+        ...book(3, "Moonlit Garden Ch. 3", artist),
+        tags: [{ id: 1, name: "webtoon", color: null }],
+      },
+    ]);
+    expect(result.candidates).toEqual([]);
+  });
+
   it("keeps existing names intact and makes a unique name for a new series", async () => {
     const result = await detectAndroidStyleSeriesCandidates(
       [book(1, "Comic 2", ["artist"]), book(2, "Comic 1", ["artist"])],

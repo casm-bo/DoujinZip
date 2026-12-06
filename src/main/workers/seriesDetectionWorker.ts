@@ -73,6 +73,12 @@ if (parentPort) {
         const createdSeries: { id: number; name: string }[] = [];
         for (const candidate of result.candidates) {
           await db.transaction(async (trx) => {
+            const ids = candidate.books.map(({ book }) => book.id);
+            const available = await trx("Book")
+              .select("id")
+              .whereIn("id", ids)
+              .whereNull("series_collection_id");
+            if (available.length !== ids.length) return;
             const [seriesId] = await trx("SeriesCollection").insert({
               name: candidate.seriesName,
               is_auto_generated: true,
