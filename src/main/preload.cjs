@@ -7,6 +7,7 @@ const invokeChannels = new Set([
   "add-preset",
   "add-to-download-queue",
   "auto-detect-series-for-book",
+  "append-folder-series-books",
   "backup-database",
   "check-book-exists-by-hitomi-id",
   "check-for-updates",

@@ -204,6 +204,7 @@ export interface Statistics {
 
 export interface FolderSeriesSuggestion {
   name: string;
+  seriesId?: number;
   books: { id: number; title: string }[];
 }
 
@@ -891,9 +892,14 @@ export interface IpcChannels {
       data?: {
         created_count: number;
         processed_books: number;
+        seriesSuggestions?: FolderSeriesSuggestion[];
       };
       error?: string;
     };
+  };
+  "append-folder-series-books": {
+    request: { seriesId: number; bookIds: number[] };
+    response: { success: boolean; error?: string };
   };
   "auto-detect-series-for-book": {
     request: number;

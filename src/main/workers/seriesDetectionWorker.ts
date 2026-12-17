@@ -40,6 +40,7 @@ if (parentPort) {
           .leftJoin("BookTag", "Book.id", "BookTag.book_id")
           .leftJoin("Tag", "BookTag.tag_id", "Tag.id")
           .whereNull("Book.series_collection_id")
+          .whereRaw("LOWER(Book.path) NOT LIKE '%.cbz'")
           .groupBy("Book.id");
 
         // 3. 데이터 변환

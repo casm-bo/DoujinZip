@@ -596,6 +596,47 @@ describe("오프라인 라이브러리 보존", () => {
       });
     });
 
+    it("proposes numbered CBZ books by parent folder and only new volumes for an existing series", async () => {
+      const folder = path.join(tmpDir, "webtoon", "Gallery 1");
+      await fs.mkdir(folder, { recursive: true });
+      for (const name of ["chapter 2.cbz", "chapter 1.cbz"]) {
+        await writeTestArchive(path.join(folder, name));
+      }
+      await writeTestArchive(path.join(tmpDir, "new_gallary.cbz"));
+      const first = await handleRescanLibraryFolder(tmpDir, true);
+      const chapters = first.seriesSuggestions?.[0].books ?? [];
+      const bookIds = await Promise.all(
+        ["chapter 1.cbz", "chapter 2.cbz"].map(
+          async (name) =>
+            (await db("Book").where("path", path.join(folder, name)).first())
+              .id,
+        ),
+      );
+      expect(first.seriesSuggestions).toHaveLength(1);
+      expect(first.seriesSuggestions?.[0].name).toBe("Gallery 1");
+      expect(chapters.map(({ id }) => id)).toEqual(bookIds);
+      expect(await db("SeriesCollection").select("id")).toEqual([]);
+
+      const [seriesId] = await db("SeriesCollection").insert({
+        name: "Existing Gallery",
+      });
+      await db("Book")
+        .whereIn("id", bookIds)
+        .update({ series_collection_id: seriesId });
+      const chapter13 = path.join(folder, "chapter 13.cbz");
+      await writeTestArchive(chapter13);
+      const next = await handleRescanLibraryFolder(tmpDir, true);
+      const added = await db("Book").where("path", chapter13).first();
+      expect(next.seriesSuggestions).toEqual([
+        {
+          seriesId,
+          name: "Existing Gallery",
+          books: [{ id: added.id, title: added.title }],
+        },
+      ]);
+      expect(added.series_collection_id).toBeNull();
+    });
+
     it("uses the journal paths without running a full scan or restoring missing books", async () => {
       const unchanged = path.join(tmpDir, "unchanged.cbz");
       const added = path.join(tmpDir, "added [1].zip");

@@ -60,7 +60,12 @@ import {
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { toast } from "vue-sonner";
-import type { Book, FilterParams } from "../../../types/ipc";
+import type {
+  Book,
+  FilterParams,
+  FolderSeriesSuggestion,
+} from "../../../types/ipc";
+import FolderSeriesSuggestions from "../feature/FolderSeriesSuggestions.vue";
 import type { SeriesCollectionWithBooks } from "../../../main/db/types";
 import {
   deleteBook,
@@ -505,9 +510,11 @@ const deleteMutation = useMutation({
   },
 });
 
+const seriesSuggestions = ref<FolderSeriesSuggestion[]>([]);
 const seriesDetectionMutation = useMutation({
   mutationFn: () => runSeriesDetection(),
   onSuccess: (result) => {
+    seriesSuggestions.value = result?.seriesSuggestions ?? [];
     toast.success(
       `시리즈 자동 생성 완료: ${result?.created_count || 0}개 생성`,
     );
@@ -807,6 +814,7 @@ watch(
 <template>
   <div class="flex h-full min-h-0 min-w-0 flex-col gap-3">
     <h1 class="sr-only">라이브러리</h1>
+    <FolderSeriesSuggestions v-model:suggestions="seriesSuggestions" />
     <LibraryScanProgress />
     <div class="flex items-center gap-2">
       <SmartSearchInput

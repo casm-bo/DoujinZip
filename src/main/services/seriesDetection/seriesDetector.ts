@@ -150,27 +150,66 @@ function parseAndroidSeriesTitle<T extends Pick<Book, "title" | "artists">>(
   };
 }
 
+function parseCbzEpisode(stem: string) {
+  const title = stem.normalize("NFKC").replace(/_/gu, " ").trim();
+  const suffix =
+    title.match(episodeSuffix) ??
+    title.match(/(?:^|(?<=\p{L}))(\d{1,3}(?:\.\d+)?)$/u);
+  if (!suffix) return { episode: null, base: "" };
+  const base = title.slice(0, suffix.index).replace(/[\s_#.:\-]+$/u, "");
+  return {
+    episode: Number(suffix[1] ?? suffix[2] ?? suffix[3]),
+    base: /^(?:vol(?:ume)?|ch(?:apter)?|episode|ep|part)$/iu.test(base)
+      ? ""
+      : base,
+  };
+}
+
 export function suggestFolderSeries(
-  books: Pick<Book, "id" | "title" | "path">[],
-  newBookIds: ReadonlySet<number>,
+  books: (Pick<Book, "id" | "title" | "path" | "series_collection_id"> & {
+    seriesName?: string | null;
+  })[],
+  newBookIds?: ReadonlySet<number>,
 ): FolderSeriesSuggestion[] {
   const groups = new Map<
     string,
     {
       name: string;
-      entries: { id: number; title: string; episode: number }[];
+      entries: { book: (typeof books)[number]; episode: number }[];
     }
   >();
   for (const book of books) {
-    if (/\.(zip|cbz)$/i.test(book.path)) continue;
-    const { aliases, episode } = parseAndroidSeriesTitle({
-      title: path.basename(book.path),
-    });
-    if (episode === null || aliases.length !== 1) continue;
-    const [alias] = aliases;
-    const key = JSON.stringify([path.dirname(book.path), alias.key]);
-    const group = groups.get(key) ?? { name: alias.display, entries: [] };
-    group.entries.push({ id: book.id, title: book.title, episode });
+    const directory = path.dirname(book.path);
+    const extension = path.extname(book.path);
+    const isCbz = extension.toLowerCase() === ".cbz";
+    if (
+      extension.toLowerCase() === ".zip" ||
+      (!isCbz && book.series_collection_id)
+    )
+      continue;
+    if (!isCbz && !newBookIds) continue;
+
+    const stem = path.basename(book.path, isCbz ? extension : undefined);
+    let episode: number | null;
+    let base: string;
+    if (isCbz) {
+      ({ episode, base } = parseCbzEpisode(stem));
+    } else {
+      const parsed = parseAndroidSeriesTitle({ title: stem });
+      if (parsed.aliases.length !== 1) continue;
+      episode = parsed.episode;
+      base = parsed.aliases[0].display;
+    }
+    if (episode === null) continue;
+    const name = base || path.basename(directory);
+    if (!name) continue;
+    const key = JSON.stringify([
+      directory,
+      isCbz,
+      normalizeAndroidSeriesText(base),
+    ]);
+    const group = groups.get(key) ?? { name, entries: [] };
+    group.entries.push({ book, episode });
     groups.set(key, group);
   }
 
@@ -178,14 +217,27 @@ export function suggestFolderSeries(
   for (const { name, entries } of groups.values()) {
     if (
       entries.length < 2 ||
-      !entries.some(({ id }) => newBookIds.has(id)) ||
+      (newBookIds && !entries.some(({ book }) => newBookIds.has(book.id))) ||
       new Set(entries.map(({ episode }) => episode)).size !== entries.length
     )
       continue;
-    entries.sort((a, b) => a.episode - b.episode);
+    const assigned = entries.filter(
+      ({ book }) => book.series_collection_id != null,
+    );
+    const seriesId = assigned[0]?.book.series_collection_id;
+    if (assigned.some(({ book }) => book.series_collection_id !== seriesId))
+      continue;
+    const unassigned = entries.filter(
+      ({ book }) =>
+        book.series_collection_id == null &&
+        (seriesId == null || !newBookIds || newBookIds.has(book.id)),
+    );
+    if (!unassigned.length) continue;
+    unassigned.sort((a, b) => a.episode - b.episode);
     suggestions.push({
-      name,
-      books: entries.map(({ id, title }) => ({ id, title })),
+      name: assigned[0]?.book.seriesName ?? name,
+      ...(seriesId != null ? { seriesId } : {}),
+      books: unassigned.map(({ book: { id, title } }) => ({ id, title })),
     });
   }
   return suggestions;

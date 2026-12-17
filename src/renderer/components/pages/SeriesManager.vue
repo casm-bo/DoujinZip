@@ -61,6 +61,8 @@ import SeriesCollectionCard from "../feature/SeriesCollectionCard.vue";
 import SeriesCollectionRowCard from "../feature/SeriesCollectionRowCard.vue";
 import SeriesDetailDialog from "../feature/SeriesDetailDialog.vue";
 import SeriesDetectionDialog from "../feature/SeriesDetectionDialog.vue";
+import FolderSeriesSuggestions from "../feature/FolderSeriesSuggestions.vue";
+import type { FolderSeriesSuggestion } from "../../../types/ipc";
 
 const queryClient = useQueryClient();
 const route = useRoute();
@@ -319,9 +321,11 @@ watch(loader, (newLoaderEl) => {
 });
 
 // 자동 감지 실행 뮤테이션
+const seriesSuggestions = ref<FolderSeriesSuggestion[]>([]);
 const detectionMutation = useMutation({
   mutationFn: runSeriesDetection,
   onSuccess: (result) => {
+    seriesSuggestions.value = result?.seriesSuggestions ?? [];
     if (result) {
       toast.success(
         `자동 감지 완료: ${result.created_count}개 시리즈 생성 (${result.processed_books}권 처리)`,
@@ -674,6 +678,7 @@ useScrollRestoration("main");
         v-model:open="showDetectionDialog"
         @confirm="handleConfirmDetection"
       />
+      <FolderSeriesSuggestions v-model:suggestions="seriesSuggestions" />
 
       <!-- 시리즈 상세 다이얼로그 -->
       <SeriesDetailDialog

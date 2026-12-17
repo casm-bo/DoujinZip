@@ -1,10 +1,48 @@
 import { describe, expect, it, vi } from "vitest";
+import path from "node:path";
 import type { Book } from "../../../src/main/db/types";
 import {
   detectSeriesCandidates,
   detectSeriesForBook,
   detectSeriesIncremental,
+  suggestFolderSeries,
 } from "../../../src/main/services/seriesDetection/seriesDetector";
+
+it("finds numbered CBZ suggestions without a recent import and keeps parent folders separate", () => {
+  const cbz = (id: number, folder: string, title: string) => ({
+    id,
+    title,
+    path: path.join("comics", folder, `${title}.cbz`),
+    series_collection_id: null,
+  });
+  expect(
+    suggestFolderSeries([
+      cbz(1, "Gallery 1", "13"),
+      cbz(2, "Gallery 1", "02"),
+      cbz(3, "Gallery 2", "2화"),
+      cbz(4, "Gallery 2", "1화"),
+      cbz(5, "Other", "01"),
+      cbz(6, "", "new_gallary"),
+      cbz(7, "Multiple", "Story 1"),
+      cbz(8, "Multiple", "Novel 2"),
+    ]),
+  ).toEqual([
+    {
+      name: "Gallery 1",
+      books: [
+        { id: 2, title: "02" },
+        { id: 1, title: "13" },
+      ],
+    },
+    {
+      name: "Gallery 2",
+      books: [
+        { id: 4, title: "1화" },
+        { id: 3, title: "2화" },
+      ],
+    },
+  ]);
+});
 
 // electron-log를 모의(mock) 처리하여 테스트 실행 중 로그 출력을 방지합니다.
 vi.mock("electron-log", () => ({

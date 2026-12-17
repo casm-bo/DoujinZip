@@ -1551,11 +1551,21 @@ export const handleRescanLibraryFolder = async (
       let seriesSuggestions;
       if (newBookIds.length > 0) {
         try {
-          const candidates = await db<Book>("Book")
-            .select("id", "title", "path")
-            .whereLike("path", `${folderPath}%`)
-            .where("is_offline", false)
-            .whereNull("series_collection_id");
+          const candidates = await db("Book")
+            .leftJoin(
+              "SeriesCollection",
+              "SeriesCollection.id",
+              "Book.series_collection_id",
+            )
+            .select(
+              "Book.id",
+              "Book.title",
+              "Book.path",
+              "Book.series_collection_id",
+              "SeriesCollection.name as seriesName",
+            )
+            .whereLike("Book.path", `${folderPath}%`)
+            .where("Book.is_offline", false);
           seriesSuggestions = suggestFolderSeries(
             filterLibraryPathRows(candidates, folderPath),
             new Set(newBookIds),

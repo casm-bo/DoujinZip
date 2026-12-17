@@ -9,7 +9,10 @@ import type {
   SeriesCollectionWithBooks,
 } from "../db/types.js";
 import { console } from "../main.js";
-import { detectSeriesForBook } from "../services/seriesDetection/seriesDetector.js";
+import {
+  detectSeriesForBook,
+  suggestFolderSeries,
+} from "../services/seriesDetection/seriesDetector.js";
 import { computeComparisonKey } from "../services/seriesDetection/titlePatternMatcher.js";
 import { normalizeArtistName } from "../utils/artistName.js";
 import { normalizeTagName } from "../utils/tagName.js";
@@ -803,6 +806,21 @@ export async function handleRunSeriesDetection(
       options,
       protectManualEdits,
     );
+    const archiveBooks = await db("Book")
+      .leftJoin(
+        "SeriesCollection",
+        "SeriesCollection.id",
+        "Book.series_collection_id",
+      )
+      .select(
+        "Book.id",
+        "Book.title",
+        "Book.path",
+        "Book.series_collection_id",
+        "SeriesCollection.name as seriesName",
+      )
+      .where("Book.is_offline", false)
+      .whereRaw("LOWER(Book.path) LIKE '%.cbz'");
 
     console.log(
       `[SeriesCollection] 시리즈 감지 완료: ${result.created_count}개 생성`,
@@ -810,7 +828,7 @@ export async function handleRunSeriesDetection(
 
     return {
       success: true,
-      data: result,
+      data: { ...result, seriesSuggestions: suggestFolderSeries(archiveBooks) },
     };
   } catch (error) {
     console.error("자동 감지 실행 실패:", error);
@@ -1260,7 +1278,56 @@ export async function handleGetSeriesBooks(seriesId: number) {
 /**
  * IPC 핸들러 등록
  */
+export async function handleAppendFolderSeriesBooks(
+  seriesId: number,
+  bookIds: number[],
+) {
+  try {
+    await db.transaction(async (trx) => {
+      if (!(await trx("SeriesCollection").where("id", seriesId).first("id"))) {
+        throw new Error("시리즈를 찾을 수 없습니다.");
+      }
+      const available = await trx("Book")
+        .whereIn("id", bookIds)
+        .whereNull("series_collection_id")
+        .where("is_offline", false)
+        .pluck("id");
+      if (!bookIds.length || available.length !== bookIds.length) {
+        throw new Error(
+          "선택한 책의 상태가 바뀌었습니다. 제안을 다시 확인해 주세요.",
+        );
+      }
+      const last = await trx("Book")
+        .where("series_collection_id", seriesId)
+        .max("series_order_index as position")
+        .first();
+      for (const [index, id] of bookIds.entries()) {
+        await trx("Book")
+          .where("id", id)
+          .update({
+            series_collection_id: seriesId,
+            series_order_index: Number(last?.position ?? -1) + index + 1,
+          });
+      }
+      await trx("SeriesCollection").where("id", seriesId).update({
+        is_manually_edited: true,
+        updated_at: trx.fn.now(),
+      });
+    });
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: (error as Error).message };
+  }
+}
+
 export function registerSeriesCollectionHandlers() {
+  ipcMain.handle(
+    "append-folder-series-books",
+    (_event, { seriesId, bookIds }) =>
+      notifyAfterSuccessfulLibraryChange(
+        handleAppendFolderSeriesBooks(seriesId, bookIds),
+      ),
+  );
   ipcMain.handle("get-series-collections", (_event, params) =>
     handleGetSeriesCollections(params),
   );

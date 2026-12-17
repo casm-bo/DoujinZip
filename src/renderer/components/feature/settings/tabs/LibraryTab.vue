@@ -19,23 +19,16 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import LibraryScanProgress from "@/components/feature/LibraryScanProgress.vue";
+import FolderSeriesSuggestions from "@/components/feature/FolderSeriesSuggestions.vue";
 import SettingItem from "@/components/feature/settings/SettingItem.vue";
 import { Icon } from "@iconify/vue";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { onMounted, onUnmounted, ref, watch } from "vue";
 import { toast } from "vue-sonner";
-import { createSeriesCollection, ipcRenderer } from "@/api";
+import { ipcRenderer } from "@/api";
 import { useLibraryScanStore } from "@/store/libraryScanStore";
 import { useQueryClient } from "@tanstack/vue-query";
 import type {
@@ -78,8 +71,6 @@ const isRescanningMetadata = ref(false);
 const isScanningFolder = ref(false);
 const fastLibraryScan = ref(false);
 const seriesSuggestions = ref<FolderSeriesSuggestion[]>([]);
-const seriesSuggestion = computed(() => seriesSuggestions.value[0]);
-const isCreatingSuggestedSeries = ref(false);
 
 // info.txt 생성 상태
 const isGeneratingInfoFiles = ref(false);
@@ -228,28 +219,6 @@ const forgetLibraryFolder = async () => {
   folderToForget.value = null;
 };
 
-const createSuggestedSeries = async () => {
-  const suggestion = seriesSuggestion.value;
-  if (!suggestion || isCreatingSuggestedSeries.value) return;
-  isCreatingSuggestedSeries.value = true;
-  try {
-    await createSeriesCollection({
-      name: suggestion.name,
-      bookIds: suggestion.books.map(({ id }) => id),
-    });
-    seriesSuggestions.value.shift();
-    toast.success(`'${suggestion.name}' 시리즈를 만들었습니다.`);
-    void queryClient.invalidateQueries({ queryKey: ["books"] });
-    void queryClient.invalidateQueries({ queryKey: ["seriesCollections"] });
-  } catch (error) {
-    toast.error(
-      error instanceof Error ? error.message : "시리즈를 만들지 못했습니다.",
-    );
-  } finally {
-    isCreatingSuggestedSeries.value = false;
-  }
-};
-
 // 라이브러리 폴더 다시 스캔
 const rescanLibraryFolder = async (folderPath: string, newOnly: boolean) => {
   if (isScanningFolder.value) return;
@@ -384,41 +353,7 @@ const generateMissingInfoFiles = async () => {
     <!-- 스캔 진행률 표시 -->
     <LibraryScanProgress />
 
-    <Dialog
-      :open="Boolean(seriesSuggestion)"
-      @update:open="
-        !$event && !isCreatingSuggestedSeries && (seriesSuggestions = [])
-      "
-    >
-      <DialogContent v-if="seriesSuggestion" class="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>시리즈 묶음 제안</DialogTitle>
-          <DialogDescription>
-            아래 책을 ‘{{ seriesSuggestion.name }}’ 시리즈로 묶을까요?
-          </DialogDescription>
-        </DialogHeader>
-        <ul class="max-h-64 list-disc space-y-1 overflow-y-auto pl-5 text-sm">
-          <li v-for="book in seriesSuggestion.books" :key="book.id">
-            {{ book.title }}
-          </li>
-        </ul>
-        <DialogFooter>
-          <Button
-            variant="outline"
-            :disabled="isCreatingSuggestedSeries"
-            @click="seriesSuggestions.shift()"
-          >
-            건너뛰기
-          </Button>
-          <Button
-            :disabled="isCreatingSuggestedSeries"
-            @click="createSuggestedSeries"
-          >
-            시리즈 만들기
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <FolderSeriesSuggestions v-model:suggestions="seriesSuggestions" />
 
     <Card>
       <CardHeader>

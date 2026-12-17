@@ -387,6 +387,7 @@ import {
 import { store as configStore } from "../../../src/main/handlers/configHandler.js";
 import {
   handleCreateSeriesCollection,
+  handleAppendFolderSeriesBooks,
   handleGetSeriesCollections,
   handleDeleteSeriesCollection,
 } from "../../../src/main/handlers/seriesCollectionHandler.js";
@@ -408,6 +409,33 @@ describe("handleGetBooks - 통합 테스트", () => {
 
   beforeEach(async () => {
     await truncateAll(db);
+  });
+
+  it("appends suggested books in order without moving a book already assigned", async () => {
+    const [seriesId] = await db("SeriesCollection").insert({
+      name: "Existing",
+    });
+    const assigned = await seedBook(db, {
+      series_collection_id: seriesId,
+      series_order_index: 5,
+    });
+    const next = await seedBook(db);
+    const last = await seedBook(db);
+    expect(
+      await handleAppendFolderSeriesBooks(seriesId, [next.id, assigned.id]),
+    ).toMatchObject({ success: false });
+    expect(await db("Book").where("id", next.id).first()).toMatchObject({
+      series_collection_id: null,
+    });
+    expect(
+      await handleAppendFolderSeriesBooks(seriesId, [next.id, last.id]),
+    ).toEqual({ success: true });
+    expect(
+      await db("Book")
+        .where("series_collection_id", seriesId)
+        .orderBy("series_order_index")
+        .pluck("series_order_index"),
+    ).toEqual([5, 6, 7]);
   });
 
   it("reports the stored scan completion time independently of book dates", async () => {

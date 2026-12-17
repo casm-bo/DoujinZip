@@ -36,8 +36,8 @@ const handleConfirm = () => emit("confirm");
           시리즈 자동 생성
         </DialogTitle>
         <DialogDescription>
-          Android 앱과 같은 규칙으로 아직 시리즈에 포함되지 않은 갤러리만
-          검사합니다. 기존에 만든 시리즈는 변경하지 않습니다.
+          일반 갤러리는 Android 앱과 같은 규칙으로 검사합니다. 같은 폴더의
+          번호가 붙은 CBZ는 묶음이나 기존 시리즈 추가를 제안합니다.
         </DialogDescription>
       </DialogHeader>
 
