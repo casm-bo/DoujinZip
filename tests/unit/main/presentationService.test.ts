@@ -53,6 +53,44 @@ describe("presentation storage and transfer", () => {
   beforeEach(async () => {
     await truncateAll(db);
   });
+  it("cleans replaced and orphaned covers while preserving shared ones", async () => {
+    const storage = new DesktopPresentationService(
+      db,
+      path.join(directory, "cleanup"),
+    );
+    await storage.apply("phone", {
+      mutationId: "initial",
+      baseVersion: 0,
+      value: value(),
+    });
+    const image = (background: string) =>
+      sharp({
+        create: { width: 8, height: 8, channels: 3, background },
+      })
+        .png()
+        .toBuffer();
+    const key = seriesCoverPresentationKey("Series");
+    const first = await storage.changeCover(
+      "hitomi:123",
+      "Book",
+      await image("red"),
+    );
+    await storage.changeCover(key, "Series", await image("red"));
+    const second = await storage.changeCover(
+      "hitomi:123",
+      "Book",
+      await image("blue"),
+    );
+    expect(await storage.hasCover(first.value.coverHash!)).toBe(true);
+    await storage.changeCover("hitomi:123", "Book", await image("green"));
+    expect(await storage.hasCover(second.value.coverHash!)).toBe(false);
+    const orphan = await image("white");
+    const hash = createHash("sha256").update(orphan).digest("hex");
+    await storage.putCover(hash, orphan);
+    expect(await storage.cleanUnusedCovers()).toBe(1);
+    expect(await storage.hasCover(hash)).toBe(false);
+    expect(await storage.hasCover(first.value.coverHash!)).toBe(true);
+  });
   it("changes desktop covers without replacing metadata and isolates series covers", async () => {
     const book = await seedBook(db, { hitomi_id: "123" });
     const initial = await service.apply("phone", {

@@ -78,12 +78,8 @@ export class DesktopPresentationService {
     deviceId: string,
     mutation: PresentationMutation,
   ): Promise<PresentationMutationResult> {
-    if (
-      mutation.value.coverHash &&
-      !(await this.hasCover(mutation.value.coverHash))
-    )
-      throw new Error("Upload the cover before saving metadata");
     const requestHash = digest(JSON.stringify(mutation));
+    let previousCover: string | null | undefined;
     const result = await this.database.transaction<PresentationMutationResult>(
       async (trx) => {
         const receipt = await trx("PresentationMutation")
@@ -111,6 +107,14 @@ export class DesktopPresentationService {
             value: JSON.parse(previous.payload) as GalleryPresentation,
           };
         }
+        if (
+          mutation.value.coverHash &&
+          !(await this.hasCover(mutation.value.coverHash))
+        )
+          throw new Error("Upload the cover before saving metadata");
+        previousCover = previous
+          ? (JSON.parse(previous.payload) as GalleryPresentation).coverHash
+          : null;
         const value = await this.write(
           trx,
           mutation.value,
@@ -127,8 +131,13 @@ export class DesktopPresentationService {
         return result;
       },
     );
-    if (result.status === "applied")
+    if (result.status === "applied") {
       notifyCompanionLibraryChanged(true, result.value.key);
+      if (previousCover && previousCover !== result.value.coverHash)
+        await this.cleanUnusedCovers([previousCover]).catch((error) =>
+          console.warn("Failed to clean replaced cover:", error),
+        );
+    }
     return result;
   }
 
@@ -469,24 +478,51 @@ export class DesktopPresentationService {
         });
     });
     for (const key of changedKeys) notifyCompanionLibraryChanged(true, key);
-    for (const hash of hashes) {
-      const rows = await this.database<Row>("GalleryPresentation").select(
-        "payload",
-      );
-      const referenced = rows.some(
-        (row) =>
-          (JSON.parse(row.payload) as GalleryPresentation).coverHash === hash,
-      );
-      const book = await this.database("Book")
-        .where("cover_path", this.coverFile(hash))
-        .first();
-      const series = await this.database("SeriesCollection")
-        .where("cover_image", this.coverFile(hash))
-        .first();
-      if (!referenced && !book && !series)
-        await fs.rm(this.coverFile(hash), { force: true });
-    }
+    await this.cleanUnusedCovers(hashes);
     return affectedBooks;
+  }
+
+  async cleanUnusedCovers(hashes?: Iterable<string>) {
+    // Run the full sweep before starting IPC and companion services.
+    if (!this.coverDirectory) return 0;
+    const candidates =
+      hashes ??
+      (
+        await fs
+          .readdir(this.coverDirectory, { withFileTypes: true })
+          .catch((error) => {
+            if (error.code === "ENOENT") return [];
+            throw error;
+          })
+      )
+        .filter((file) => file.isFile() && file.name.endsWith(".image"))
+        .map((file) => path.basename(file.name, ".image"));
+    return this.database.transaction(async (trx) => {
+      const rows = await trx<Row>("GalleryPresentation").select("payload");
+      const used = new Set(
+        rows.map(
+          (row) => (JSON.parse(row.payload) as GalleryPresentation).coverHash,
+        ),
+      );
+      const paths = await trx("Book")
+        .whereNotNull("cover_path")
+        .pluck("cover_path")
+        .union(
+          trx("SeriesCollection")
+            .whereNotNull("cover_image")
+            .select("cover_image"),
+        );
+      for (const file of paths) {
+        used.add(path.basename(file, ".image"));
+      }
+      let removed = 0;
+      for (const hash of candidates) {
+        if (!COVER_HASH.test(hash) || used.has(hash)) continue;
+        await fs.rm(this.coverFile(hash), { force: true });
+        removed++;
+      }
+      return removed;
+    });
   }
 
   async putCover(hash: string, bytes: Buffer): Promise<void> {

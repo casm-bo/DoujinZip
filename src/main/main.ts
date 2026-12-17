@@ -60,7 +60,10 @@ import { downloadThumbnailCache } from "./utils/thumbnailMemoryCache.js";
 import { parseMediaRequestUrl } from "./mediaProtocol.js";
 import { DesktopPresentationService } from "./services/companion/presentationService.js";
 import { Readable } from "stream";
-import { registerPresentationHandlers } from "./handlers/presentationHandler.js";
+import {
+  getPresentationService,
+  registerPresentationHandlers,
+} from "./handlers/presentationHandler.js";
 
 log.initialize();
 export const console = log;
@@ -299,6 +302,11 @@ app.whenReady().then(async () => {
       console.warn("Failed to remove legacy preview cache:", error),
     );
   if (!gotTheLock) return;
+  await getPresentationService()
+    .cleanUnusedCovers()
+    .catch((error) =>
+      console.warn("Failed to clean unused cover files:", error),
+    );
 
   // 렌더러가 만들어질 때 이미 스킴이 등록되어 있어야 합니다.
   const handleMediaRequest: Parameters<typeof protocol.handle>[1] = async (
