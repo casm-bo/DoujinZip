@@ -14,6 +14,7 @@ import fs from "fs/promises";
 import os from "os";
 import path from "path";
 import archiver from "archiver";
+import fg from "fast-glob";
 import {
   cleanupMissingBooks,
   forgetBooksUnderPath,
@@ -490,12 +491,18 @@ describe("오프라인 라이브러리 보존", () => {
       const newArchive = path.join(tmpDir, "new.zip");
       await writeTestArchive(newArchive);
 
-      expect(await handleRescanLibraryFolder(tmpDir, true)).toMatchObject({
-        success: true,
-        added: 2,
-        updated: 0,
-        deleted: 0,
-      });
+      const walk = vi.spyOn(fg, "stream");
+      try {
+        expect(await handleRescanLibraryFolder(tmpDir, true)).toMatchObject({
+          success: true,
+          added: 2,
+          updated: 0,
+          deleted: 0,
+        });
+        expect(walk).toHaveBeenCalledTimes(1);
+      } finally {
+        walk.mockRestore();
+      }
       expect(await db("Book").where("id", existingId).first()).toEqual(
         existing,
       );

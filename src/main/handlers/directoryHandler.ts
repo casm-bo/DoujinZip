@@ -1141,44 +1141,29 @@ export async function scanDirectory(
     // 접근 가능: 이전에 오프라인 처리된 책들을 온라인으로 복귀
     if (!newOnly) await restoreBooksOnlineUnderPath(directoryPath);
 
-    // 1단계: 파일 수 카운트
-    updateProgress("counting");
-    console.log(`[Main] 파일 수 카운트 중...`);
-
-    // 폴더와 ZIP 파일 수 카운트
-    const countStream = fg.stream(["**/*"], {
+    const globOptions = {
       cwd: directoryPath,
       absolute: true,
       deep: MAX_SCAN_DEPTH,
       onlyFiles: false,
       objectMode: true,
-    });
+    };
 
-    for await (const entry of countStream) {
-      const entryObj = entry as unknown as fg.Entry;
-      const itemPath = entryObj.path.replaceAll("/", "\\");
-      if (newOnly && zipCache.has(itemPath)) continue;
-      const ext = path.extname(itemPath).toLowerCase();
-      const isDirectory = entryObj.dirent.isDirectory();
-      const isFile = entryObj.dirent.isFile();
-      const isZip = isFile && (ext === ".cbz" || ext === ".zip");
-
-      if (isDirectory || isZip) {
-        totalFileCount++;
+    // 새 책 찾기는 사전 집계 없이 바로 처리한다.
+    if (!newOnly) {
+      updateProgress("counting");
+      console.log(`[Main] 파일 수 카운트 중...`);
+      for await (const entry of fg.stream(["**/*"], globOptions)) {
+        const { path: itemPath, dirent } = entry as unknown as fg.Entry;
+        const ext = path.extname(itemPath).toLowerCase();
+        const isZip = dirent.isFile() && (ext === ".cbz" || ext === ".zip");
+        if (dirent.isDirectory() || isZip) totalFileCount++;
       }
+      console.log(`[Main] 총 ${totalFileCount}개의 항목을 스캔합니다.`);
     }
-
-    console.log(`[Main] 총 ${totalFileCount}개의 항목을 스캔합니다.`);
     updateProgress("scanning");
 
-    // 2단계: 실제 스캔 처리
-    const stream = fg.stream(["**/*"], {
-      cwd: directoryPath,
-      absolute: true,
-      deep: MAX_SCAN_DEPTH,
-      onlyFiles: false,
-      objectMode: true,
-    });
+    const stream = fg.stream(["**/*"], globOptions);
 
     // 청크 단위로 처리하기 위한 버퍼
     const processedBooksChunk: ProcessedBook[] = [];
@@ -1277,6 +1262,8 @@ export async function scanDirectory(
         continue;
       }
     }
+
+    if (newOnly) totalFileCount = processedFileCount;
 
     // 남은 항목 처리 (마지막 청크)
     if (processedBooksChunk.length > 0) {

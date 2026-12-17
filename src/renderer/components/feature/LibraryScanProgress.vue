@@ -43,8 +43,10 @@ const displayFileName = computed(() => {
 // 진행률 텍스트 (예: "50/100")
 const progressText = computed(() => {
   if (!scanProgress.value) return "";
-  const { processedCount, totalCount } = scanProgress.value;
-  if (totalCount === 0) return "";
+  const { phase, processedCount, totalCount } = scanProgress.value;
+  if (totalCount === 0) {
+    return phase === "scanning" ? `${processedCount}개 처리됨` : "";
+  }
   return `${processedCount}/${totalCount}`;
 });
 </script>
@@ -109,7 +111,13 @@ const progressText = computed(() => {
           }}</span>
           <span class="text-muted-foreground text-sm">{{ progressText }}</span>
         </div>
-        <Progress :value="progressPercent" class="mb-2 h-2" />
+        <Progress
+          v-if="
+            scanProgress?.phase !== 'scanning' || scanProgress.totalCount > 0
+          "
+          :value="progressPercent"
+          class="mb-2 h-2"
+        />
         <div class="flex items-center justify-between gap-4">
           <div
             v-if="displayFileName"
