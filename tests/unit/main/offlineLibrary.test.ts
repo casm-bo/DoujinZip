@@ -17,6 +17,7 @@ import archiver from "archiver";
 import {
   cleanupMissingBooks,
   forgetBooksUnderPath,
+  handleRescanLibraryFolder,
   isPathAccessible,
   markBooksOfflineUnderPath,
   restoreBooksOnlineUnderPath,
@@ -472,6 +473,46 @@ describe("오프라인 라이브러리 보존", () => {
 
     afterEach(async () => {
       await fs.rm(tmpDir, { recursive: true, force: true });
+    });
+
+    it("imports new archives and image folders without refreshing registered paths", async () => {
+      const existingPath = path.join(tmpDir, "existing.cbz");
+      const missingPath = path.join(tmpDir, "missing.cbz");
+      await writeTestArchive(existingPath);
+      const existingId = await scanFile(existingPath);
+      const existing = await db("Book").where("id", existingId).first();
+      await seedBook(db, { path: missingPath });
+
+      await writeTestArchive(existingPath, "제목: Changed");
+      const nestedFolder = path.join(tmpDir, "nested", "images");
+      await fs.mkdir(nestedFolder, { recursive: true });
+      await fs.writeFile(path.join(nestedFolder, "001.jpg"), "image");
+      const newArchive = path.join(tmpDir, "new.zip");
+      await writeTestArchive(newArchive);
+
+      expect(await handleRescanLibraryFolder(tmpDir, true)).toMatchObject({
+        success: true,
+        added: 2,
+        updated: 0,
+        deleted: 0,
+      });
+      expect(await db("Book").where("id", existingId).first()).toEqual(
+        existing,
+      );
+      expect(await db("Book").pluck("path")).toEqual(
+        expect.arrayContaining([
+          existingPath,
+          missingPath,
+          nestedFolder,
+          newArchive,
+        ]),
+      );
+      expect(await handleRescanLibraryFolder(tmpDir, true)).toMatchObject({
+        success: true,
+        added: 0,
+        updated: 0,
+        deleted: 0,
+      });
     });
 
     it("디스크에 존재하는 오프라인 책은 온라인으로 복귀하고 삭제되지 않음", async () => {

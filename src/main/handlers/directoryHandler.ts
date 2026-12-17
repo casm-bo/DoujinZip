@@ -1030,6 +1030,7 @@ export async function scanDirectory(
   directoryPath: string,
   options: {
     force?: boolean;
+    newOnly?: boolean;
     preserveMissingSyncIds?: boolean;
     metadataMode?: MetadataRescanMode;
     onProgress?: (progress: LibraryScanProgress) => void;
@@ -1045,6 +1046,7 @@ export async function scanDirectory(
 }> {
   const {
     force = false,
+    newOnly = false,
     preserveMissingSyncIds = false,
     metadataMode = "soft",
     onProgress = broadcastScanProgress,
@@ -1133,7 +1135,7 @@ export async function scanDirectory(
     }
 
     // 접근 가능: 이전에 오프라인 처리된 책들을 온라인으로 복귀
-    await restoreBooksOnlineUnderPath(directoryPath);
+    if (!newOnly) await restoreBooksOnlineUnderPath(directoryPath);
 
     // 1단계: 파일 수 카운트
     updateProgress("counting");
@@ -1151,6 +1153,7 @@ export async function scanDirectory(
     for await (const entry of countStream) {
       const entryObj = entry as unknown as fg.Entry;
       const itemPath = entryObj.path.replaceAll("/", "\\");
+      if (newOnly && zipCache.has(itemPath)) continue;
       const ext = path.extname(itemPath).toLowerCase();
       const isDirectory = entryObj.dirent.isDirectory();
       const isFile = entryObj.dirent.isFile();
@@ -1179,6 +1182,7 @@ export async function scanDirectory(
     for await (const entry of stream) {
       const entryObj = entry as unknown as fg.Entry;
       const itemPath = entryObj.path.replaceAll("/", "\\");
+      if (newOnly && zipCache.has(itemPath)) continue;
 
       if (itemPath.length >= MAX_PATH_LENGTH) {
         totalFoundBookPathsInScan.add(itemPath);
@@ -1287,11 +1291,13 @@ export async function scanDirectory(
     }
 
     // 삭제 처리 (삭제 직전 루트 접근 재확인 포함)
-    const cleanupResult = await cleanupMissingBooks(
-      directoryPath,
-      totalFoundBookPathsInScan,
-      preserveMissingSyncIds,
-    );
+    const cleanupResult = newOnly
+      ? { deleted: 0, offline: false }
+      : await cleanupMissingBooks(
+          directoryPath,
+          totalFoundBookPathsInScan,
+          preserveMissingSyncIds,
+        );
     totalDeletedCount = cleanupResult.deleted;
 
     // 3단계: 썸네일 생성
@@ -1464,12 +1470,14 @@ export async function scanFile(
   }
 }
 
-export const handleRescanLibraryFolder = async (folderPath: string) => {
+export const handleRescanLibraryFolder = async (
+  folderPath: string,
+  newOnly = false,
+) => {
   try {
     const { added, updated, deleted, offline } = await scanDirectory(
       folderPath,
-      // 사용자 명시적 폴더 재스캔 → 캐시 무시 (force)
-      { force: true, preserveMissingSyncIds: true },
+      { force: !newOnly, newOnly, preserveMissingSyncIds: true },
     );
 
     // 폴더 접근 불가로 오프라인 처리된 경우 썸네일 생성 생략
@@ -1495,6 +1503,11 @@ export const handleRescanLibraryFolder = async (folderPath: string) => {
         offline: true,
         offlineCount,
       };
+    }
+
+    if (newOnly) {
+      if (added || updated) broadcastBooksUpdated();
+      return { success: true, added, updated, deleted, offline: false };
     }
 
     const candidates = await db("Book")
@@ -1573,8 +1586,8 @@ export const handleRescanBookMetadata = async (bookId: number) => {
 export function registerDirectoryHandlers() {
   ipcMain.handle("select-folder", (_event) => handleSelectFolder());
   ipcMain.handle("refresh-library-content", () => refreshLibraryContent());
-  ipcMain.handle("rescan-library-folder", (_event, folderPath) =>
-    handleRescanLibraryFolder(folderPath),
+  ipcMain.handle("rescan-library-folder", (_event, { folderPath, newOnly }) =>
+    handleRescanLibraryFolder(folderPath, newOnly),
   );
   ipcMain.handle("rescan-book-metadata", (_event, bookId: number) =>
     handleRescanBookMetadata(bookId),

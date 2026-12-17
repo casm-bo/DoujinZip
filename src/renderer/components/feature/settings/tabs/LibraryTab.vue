@@ -62,6 +62,7 @@ const hideLibraryTags = ref(false);
 const showRescanModeDialog = ref(false);
 const showHardRescanWarning = ref(false);
 const isRescanningMetadata = ref(false);
+const isScanningFolder = ref(false);
 
 // info.txt 생성 상태
 const isGeneratingInfoFiles = ref(false);
@@ -203,18 +204,39 @@ const forgetLibraryFolder = async () => {
 };
 
 // 라이브러리 폴더 다시 스캔
-const rescanLibraryFolder = async (folderPath: string) => {
-  toast.info(`'${folderPath}' 폴더를 다시 스캔합니다...`);
-  const result = await ipcRenderer.invoke("rescan-library-folder", folderPath);
-  if (result.success && result.offline) {
-    toast.warning("폴더에 접근할 수 없습니다.", {
-      description: `해당 폴더에 접근할 수 없어 ${result.offlineCount}권을 오프라인으로 표시했습니다.`,
+const rescanLibraryFolder = async (folderPath: string, newOnly: boolean) => {
+  if (isScanningFolder.value) return;
+  isScanningFolder.value = true;
+  toast.info(
+    newOnly
+      ? "새 책을 찾는 중입니다..."
+      : `'${folderPath}' 폴더를 다시 스캔합니다...`,
+  );
+  try {
+    const result = await ipcRenderer.invoke("rescan-library-folder", {
+      folderPath,
+      newOnly,
     });
-  } else if (result.success) {
-    await loadLibraryFolders();
-    toast.success(`'${folderPath}' 폴더 스캔이 완료되었습니다.`);
-  } else {
-    toast.error("폴더 스캔에 실패했습니다.", { description: result.error });
+    if (result.success && result.offline) {
+      toast.warning("폴더에 접근할 수 없습니다.", {
+        description: `해당 폴더에 접근할 수 없어 ${result.offlineCount}권을 오프라인으로 표시했습니다.`,
+      });
+    } else if (result.success) {
+      await loadLibraryFolders();
+      toast.success(
+        newOnly
+          ? result.added || result.updated
+            ? `${result.added ?? 0}권 추가, ${result.updated ?? 0}권 업데이트했습니다.`
+            : "새 책이 없습니다."
+          : `'${folderPath}' 폴더 스캔이 완료되었습니다.`,
+      );
+    } else {
+      toast.error("폴더 스캔에 실패했습니다.", { description: result.error });
+    }
+  } catch {
+    toast.error("폴더 스캔에 실패했습니다.");
+  } finally {
+    isScanningFolder.value = false;
   }
 };
 
@@ -350,9 +372,20 @@ const generateMissingInfoFiles = async () => {
                 />
               </Button>
               <Button
+                variant="outline"
+                size="sm"
+                :disabled="isScanningFolder"
+                @click="rescanLibraryFolder(folder.path, true)"
+              >
+                새 책 찾기
+              </Button>
+              <Button
                 variant="ghost"
                 size="icon"
-                @click="rescanLibraryFolder(folder.path)"
+                title="폴더 전체 재스캔"
+                aria-label="폴더 전체 재스캔"
+                :disabled="isScanningFolder"
+                @click="rescanLibraryFolder(folder.path, false)"
               >
                 <Icon
                   icon="solar:refresh-bold-duotone"

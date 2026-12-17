@@ -628,7 +628,7 @@ export interface IpcChannels {
     response: { success: boolean; errors: number };
   };
   "rescan-library-folder": {
-    request: string; // folderPath
+    request: { folderPath: string; newOnly: boolean };
     response: {
       success: boolean;
       added?: number;
