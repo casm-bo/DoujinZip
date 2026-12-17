@@ -30,6 +30,7 @@ import WorkGridCard from "./WorkGridCard.vue";
 import { usePermanentDelete } from "@/composable/usePermanentDelete";
 import { useTagDisplay } from "@/composable/useTagDisplay";
 import type { Book } from "../../../types/ipc";
+import { libraryCardMetadata } from "@/lib/galleryCardMetadata";
 
 import DeleteSeriesDialog from "./DeleteSeriesDialog.vue";
 
@@ -187,6 +188,13 @@ const validGroups = computed(() => {
 // 작가 또는 그룹 정보가 있는지 확인
 const hasCreatorInfo = computed(() => {
   return validArtists.value.length > 0 || validGroups.value.length > 0;
+});
+const cardMetadata = computed(() => libraryCardMetadata(props.book));
+const readingStatus = computed(() => {
+  if (!props.book.series_collection_id)
+    return isRead.value ? "읽음" : "안 읽음";
+  const count = props.book.series_read_count;
+  return count == null ? "" : `${count}권 읽음`;
 });
 
 const toggleFavorite = () => {
@@ -371,12 +379,6 @@ const { borderStyle } = useGalleryBorders();
           {{ displayTitle }}
         </button>
         <!-- 작가/그룹 정보 -->
-        <p
-          v-if="!hasCreatorInfo"
-          class="text-muted-foreground w-full truncate text-xs"
-        >
-          작가 정보 없음
-        </p>
         <div
           v-if="hasCreatorInfo"
           class="text-primary flex w-full min-w-0 items-center gap-2 text-xs"
@@ -414,10 +416,11 @@ const { borderStyle } = useGalleryBorders();
             </span>
           </div>
         </div>
-        <p class="text-muted-foreground w-full truncate text-xs">
-          {{ book.type }} ·
-          {{ book.language_name_local || book.language_name_english }} ·
-          {{ book.page_count }} 페이지
+        <p
+          v-if="cardMetadata"
+          class="text-muted-foreground w-full truncate text-xs"
+        >
+          {{ cardMetadata }}
         </p>
         <div
           v-if="!hideTags"
@@ -435,16 +438,8 @@ const { borderStyle } = useGalleryBorders();
             {{ getTagDisplayInfo(tag).displayText }}
           </button>
         </div>
-        <p class="text-muted-foreground min-h-4 text-xs">
-          <template
-            v-if="book.series_collection_id && book.series_book_count != null"
-            >시리즈 {{ book.series_book_count }}권<span
-              v-if="book.series_read_count != null"
-            >
-              · {{ book.series_read_count }}권 읽음</span
-            ></template
-          >
-          <template v-else>{{ isRead ? "읽음" : "안 읽음" }}</template>
+        <p v-if="readingStatus" class="text-muted-foreground min-h-4 text-xs">
+          {{ readingStatus }}
         </p>
         <template #actions>
           <Button

@@ -27,6 +27,7 @@ import { useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, toRaw } from "vue";
 import { toast } from "vue-sonner";
 import type { Book } from "../../../types/ipc";
+import { libraryCardMetadata } from "@/lib/galleryCardMetadata";
 
 import DeleteSeriesDialog from "./DeleteSeriesDialog.vue";
 
@@ -124,6 +125,7 @@ const validArtists = computed(() => {
     props.book.artists?.filter((a) => a.name && a.name.trim() !== "") || []
   );
 });
+const cardMetadata = computed(() => libraryCardMetadata(props.book));
 
 const validGroups = computed(() => {
   return props.book.groups?.filter((g) => g.name && g.name.trim() !== "") || [];
@@ -259,31 +261,30 @@ const { borderStyle } = useGalleryBorders();
       >
         {{ displayTitle }}
       </button>
-      <!-- 작가/그룹/시리즈/캐릭터/페이지 -->
       <div
-        class="text-muted-foreground [&>p:first-child]:text-primary line-clamp-3 text-xs"
+        v-if="
+          validArtists.length ||
+          validGroups.length ||
+          validSeries.length ||
+          validCharacters.length
+        "
+        class="text-muted-foreground line-clamp-3 text-xs"
       >
-        <p>
+        <p v-if="validArtists.length" class="text-primary">
           <Icon
             icon="solar:pen-new-round-linear"
             class="inline-block h-4 w-4 align-text-bottom"
           />
           작가:
-          <template v-if="validArtists.length > 0">
-            <template
-              v-for="(artist, index) in validArtists"
-              :key="artist.name"
+          <template v-for="(artist, index) in validArtists" :key="artist.name">
+            <button
+              class="m-0 inline-block cursor-pointer border-none bg-transparent p-0 text-left text-current hover:underline"
+              @click.stop="emit('selectArtist', artist.name)"
             >
-              <button
-                class="m-0 inline-block cursor-pointer border-none bg-transparent p-0 text-left text-current hover:underline"
-                @click.stop="emit('selectArtist', artist.name)"
-              >
-                {{ artist.name }}
-              </button>
-              <span v-if="index < validArtists.length - 1">, </span>
-            </template>
+              {{ artist.name }}
+            </button>
+            <span v-if="index < validArtists.length - 1">, </span>
           </template>
-          <template v-else> 알 수 없음 </template>
         </p>
         <!-- 그룹 -->
         <p v-if="validGroups.length > 0">
@@ -339,14 +340,10 @@ const { borderStyle } = useGalleryBorders();
             <span v-if="index < validCharacters.length - 1">, </span>
           </template>
         </p>
-        <p>
-          <Icon
-            icon="solar:document-text-linear"
-            class="inline-block h-4 w-4 align-text-bottom"
-          />
-          {{ book.page_count || 0 }} 페이지
-        </p>
       </div>
+      <p v-if="cardMetadata" class="text-muted-foreground truncate text-xs">
+        {{ cardMetadata }}
+      </p>
       <!-- 태그 -->
       <div v-if="!hideTags" class="flex flex-wrap items-start gap-1">
         <button

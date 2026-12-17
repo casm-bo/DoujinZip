@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { useTagDisplay } from "@/composable/useTagDisplay";
 import { useGalleryCard } from "@/composable/useGalleryCard";
 import { formatPublishDate } from "@/lib/formatDate";
+import { galleryCardMetadata } from "@/lib/galleryCardMetadata";
 import { Icon } from "@iconify/vue";
 import { computed } from "vue";
 import WorkGridCard from "../WorkGridCard.vue";
@@ -49,6 +50,17 @@ const emit = defineEmits<{
 // 업로드 날짜 포맷
 const formattedDate = computed(() =>
   formatPublishDate(props.gallery.publishedDate),
+);
+const validArtists = computed(() =>
+  (props.gallery.artists ?? []).filter((name) => name.trim()),
+);
+const cardMetadata = computed(() =>
+  galleryCardMetadata(
+    props.gallery.type,
+    props.gallery.languageName?.local?.trim() ||
+      props.gallery.languageName?.english,
+    props.gallery.files?.length,
+  ),
 );
 
 // composable 사용
@@ -119,21 +131,18 @@ const { getTagDisplayInfo } = useTagDisplay();
     >
       {{ displayTitle }}
     </button>
-    <p class="text-primary truncate text-xs">
-      <template v-for="(artist, index) in gallery.artists" :key="artist"
+    <p v-if="validArtists.length" class="text-primary truncate text-xs">
+      <template v-for="(artist, index) in validArtists" :key="artist"
         ><button
           type="button"
           @click.stop="copyToClipboard(`artist:${artist}`)"
         >
           {{ artist }}</button
-        >{{ index < gallery.artists.length - 1 ? ", " : "" }}</template
+        >{{ index < validArtists.length - 1 ? ", " : "" }}</template
       >
-      <template v-if="!gallery.artists?.length">작가 정보 없음</template>
     </p>
-    <p class="text-muted-foreground truncate text-xs">
-      {{ gallery.type }} ·
-      {{ gallery.languageName?.local || gallery.languageName?.english }} ·
-      {{ gallery.files?.length || 0 }} 페이지
+    <p v-if="cardMetadata" class="text-muted-foreground truncate text-xs">
+      {{ cardMetadata }}
     </p>
     <div
       class="flex max-h-[4.25rem] min-h-[4.25rem] flex-wrap content-start gap-1 overflow-hidden"
