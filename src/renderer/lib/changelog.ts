@@ -27,6 +27,18 @@ type HistoricalChange = Omit<Change, "type"> & {
 
 const changelogHistory: { version: string; changes: HistoricalChange[] }[] = [
   {
+    version: "2.10.2",
+    changes: [
+      {
+        type: "fix",
+        title: "🐞 버그 수정",
+        items: [
+          "표지를 교체할 때 다른 갤러리나 시리즈에서 사용하지 않는 이전 표지 복사본을 삭제합니다. 앱 시작 시에도 사용하지 않는 표지 복사본을 정리합니다.",
+        ],
+      },
+    ],
+  },
+  {
     version: "2.10.1",
     changes: [
       {
