@@ -89,12 +89,6 @@ const stopPresentationUpdates = ipcRenderer.on(
   },
 );
 
-// 썸네일 그리드 줌 스타일
-const downloaderGridStyle = computed(() => ({
-  zoom: uiStore.thumbnailZoom,
-  gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))",
-}));
-
 // Ctrl+Wheel로 썸네일 줌 조절
 const handleGridWheel = (event: WheelEvent) => {
   if (!event.ctrlKey) return;
@@ -111,6 +105,7 @@ import PresetDropdown from "../common/PresetDropdown.vue";
 import GalleryPreviewDialog from "../feature/downloader/GalleryPreviewDialog.vue";
 import GalleryRowCard from "../feature/downloader/GalleryRowCard.vue";
 import GalleryThumbnailCard from "../feature/downloader/GalleryThumbnailCard.vue";
+import WorkGrid from "../feature/WorkGrid.vue";
 import SubscriptionToolbar from "../feature/downloader/SubscriptionToolbar.vue";
 
 // 검색어 상태
@@ -936,10 +931,9 @@ useSearchPersistence(searchQuery, "downloader-search-query");
                 <p>오류 발생: {{ error?.message }}</p>
               </div>
               <div v-else-if="allGalleries.length > 0">
-                <div
+                <WorkGrid
                   v-if="viewMode === 'grid'"
-                  class="grid gap-3"
-                  :style="downloaderGridStyle"
+                  :zoom="uiStore.thumbnailZoom"
                 >
                   <GalleryThumbnailCard
                     v-for="item in allGalleries"
@@ -953,7 +947,7 @@ useSearchPersistence(searchQuery, "downloader-search-query");
                     @preview-gallery="handleSelectGallery"
                     @book-deleted="handleBookDeleted"
                   />
-                </div>
+                </WorkGrid>
                 <div v-else class="flex flex-col gap-2">
                   <GalleryRowCard
                     v-for="item in allGalleries"

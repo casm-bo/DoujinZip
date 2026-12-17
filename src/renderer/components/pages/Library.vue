@@ -72,6 +72,7 @@ import {
 } from "../../api";
 import SmartSearchInput from "../common/SmartSearchInput.vue";
 import BookCard from "../feature/BookCard.vue";
+import WorkGrid from "../feature/WorkGrid.vue";
 import BookDetailDialog from "../feature/BookDetailDialog.vue";
 import BookPreviewDialog from "../feature/BookPreviewDialog.vue";
 import BookRowCard from "../feature/BookRowCard.vue";
@@ -780,8 +781,6 @@ useKeybindings("library", {
 });
 
 // Ctrl+Wheel로 썸네일 줌 조절
-const gridRef = ref<HTMLElement | null>(null);
-
 const handleGridWheel = (event: WheelEvent) => {
   if (!event.ctrlKey) return;
   event.preventDefault();
@@ -791,12 +790,6 @@ const handleGridWheel = (event: WheelEvent) => {
     uiStore.zoomOut();
   }
 };
-
-// 썸네일 그리드 스타일 (줌 + auto-fill로 카드 자체가 작아짐)
-const gridStyle = computed(() => ({
-  zoom: uiStore.thumbnailZoom,
-  gridTemplateColumns: "repeat(auto-fill, minmax(184px, 1fr))",
-}));
 
 // 스크롤 위치 복원
 const { restoreScroll, resetScroll } = useScrollRestoration(
@@ -1266,10 +1259,8 @@ watch(
       <!-- Grid View -->
       <div
         v-else-if="books.length > 0 && viewMode === 'grid'"
-        ref="gridRef"
         data-result-scroll
-        class="grid min-h-0 flex-grow items-start gap-3 overflow-x-hidden overflow-y-auto"
-        :style="gridStyle"
+        class="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-2"
         :class="{
           'cursor-crosshair select-none': isDraggingSelection,
         }"
@@ -1277,34 +1268,32 @@ watch(
         @click.capture="suppressClickAfterDrag"
         @wheel="handleGridWheel"
       >
-        <BookCard
-          v-for="book in books"
-          :key="book.id"
-          :book="book"
-          :query-key="queryKey"
-          :hide-tags="hideLibraryTags"
-          :external-image-viewer-path="config?.externalImageViewerPath"
-          :external-archive-viewer-path="config?.externalArchiveViewerPath"
-          :selected="selectedBookIds.has(book.id)"
-          @select-tag="toggleTag"
-          @exclude-tag="excludeTag"
-          @select-artist="toggleArtist"
-          @select-group="toggleGroup"
-          @select-series="toggleSeries"
-          @select-character="toggleCharacter"
-          @toggle-favorite="handleToggleFavorite"
-          @open-book-folder="handleOpenFolder"
-          @show-details="handleShowDetails"
-          @show-series="handleShowSeries"
-          @show-preview="handleShowPreview"
-          @toggle-select="toggleBookSelection(book.id, $event)"
-          @deleted="handleBookDeleted"
-        />
-        <div
-          v-if="hasNextPage"
-          ref="loader"
-          class="col-span-full p-4 text-center"
-        >
+        <WorkGrid :zoom="uiStore.thumbnailZoom">
+          <BookCard
+            v-for="book in books"
+            :key="book.id"
+            :book="book"
+            :query-key="queryKey"
+            :hide-tags="hideLibraryTags"
+            :external-image-viewer-path="config?.externalImageViewerPath"
+            :external-archive-viewer-path="config?.externalArchiveViewerPath"
+            :selected="selectedBookIds.has(book.id)"
+            @select-tag="toggleTag"
+            @exclude-tag="excludeTag"
+            @select-artist="toggleArtist"
+            @select-group="toggleGroup"
+            @select-series="toggleSeries"
+            @select-character="toggleCharacter"
+            @toggle-favorite="handleToggleFavorite"
+            @open-book-folder="handleOpenFolder"
+            @show-details="handleShowDetails"
+            @show-series="handleShowSeries"
+            @show-preview="handleShowPreview"
+            @toggle-select="toggleBookSelection(book.id, $event)"
+            @deleted="handleBookDeleted"
+          />
+        </WorkGrid>
+        <div v-if="hasNextPage" ref="loader" class="p-4 text-center">
           <Button :disabled="isFetchingNextPage" @click="fetchNextPage">
             <Icon v-if="isFetchingNextPage" icon="svg-spinners:ring-resize" />
             <span>더 불러오기</span>

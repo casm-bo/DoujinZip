@@ -12,7 +12,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
-import { CardContent, CardFooter, LightCard } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import {
@@ -26,6 +26,7 @@ import { useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, toRaw } from "vue";
 import { toast } from "vue-sonner";
 import ContextMenuSeparator from "../ui/context-menu/ContextMenuSeparator.vue";
+import WorkGridCard from "./WorkGridCard.vue";
 import { usePermanentDelete } from "@/composable/usePermanentDelete";
 import { useTagDisplay } from "@/composable/useTagDisplay";
 import type { Book } from "../../../types/ipc";
@@ -276,7 +277,7 @@ const { borderStyle } = useGalleryBorders();
 <template>
   <ContextMenu>
     <ContextMenuTrigger>
-      <LightCard
+      <WorkGridCard
         :style="
           borderStyle(
             !!book.series_collection_id,
@@ -287,11 +288,10 @@ const { borderStyle } = useGalleryBorders();
         "
         :data-book-id="book.id"
         :data-series-id="book.series_collection_id || undefined"
-        class="flex h-full cursor-pointer flex-col gap-0 overflow-hidden rounded-xl py-0 ring-0 transition-colors duration-150"
-        :class="{ 'bg-selected-card ring-primary ring-2': selected }"
+        :selected="selected"
         @click="handleCardClick"
       >
-        <CardContent class="relative p-0">
+        <template #cover>
           <span
             v-if="selected"
             class="bg-selected-cover pointer-events-none absolute inset-0 z-[1]"
@@ -299,7 +299,7 @@ const { borderStyle } = useGalleryBorders();
           <img
             :src="coverUrl"
             :alt="displayTitle"
-            class="bg-muted aspect-[0.72] h-auto w-full object-cover"
+            class="h-full w-full object-cover"
             :class="{ 'opacity-50 grayscale': isOffline }"
             @load="
               (event) =>
@@ -319,15 +319,12 @@ const { borderStyle } = useGalleryBorders();
             <Icon icon="solar:plug-circle-bold-duotone" class="h-3 w-3" />
             오프라인
           </Badge>
-          <div
-            class="bg-card/90 absolute top-2 left-2 z-10 flex size-9 items-center justify-center rounded-full transition-colors"
+          <Checkbox
+            :model-value="selected"
+            :aria-label="`${displayTitle} 선택`"
+            class="bg-background absolute top-2 left-2 z-10 size-5"
             @click.stop="emit('toggle-select', $event)"
-          >
-            <Checkbox
-              :model-value="selected"
-              :aria-label="`${displayTitle} 선택`"
-            />
-          </div>
+          />
           <Icon
             v-if="book.series_collection_id"
             icon="solar:library-bold-duotone"
@@ -365,97 +362,110 @@ const { borderStyle } = useGalleryBorders();
               class="size-5"
             />
           </button>
-        </CardContent>
-        <CardFooter
-          class="flex-grow flex-col items-start gap-1 border-t-0 bg-transparent p-3"
+        </template>
+        <button
+          type="button"
+          data-detail-trigger
+          class="line-clamp-2 min-h-10 text-left text-sm font-semibold"
+          :title="displayTitle"
+          @click.stop="handleCardClick"
+        >
+          {{ displayTitle }}
+        </button>
+        <!-- 작가/그룹 정보 -->
+        <p
+          v-if="!hasCreatorInfo"
+          class="text-muted-foreground w-full truncate text-xs"
+        >
+          작가 정보 없음
+        </p>
+        <div
+          v-if="hasCreatorInfo"
+          class="text-primary flex w-full min-w-0 items-center gap-2 text-xs"
+        >
+          <div
+            v-if="validArtists.length > 0"
+            class="flex min-w-0 items-center gap-1"
+          >
+            <Icon
+              icon="solar:user-bold-duotone"
+              class="h-3 w-3 flex-shrink-0"
+            />
+            <span
+              class="cursor-pointer truncate hover:underline"
+              :title="validArtists.map((a) => a.name).join(', ')"
+              @click.prevent.stop="handleArtistClick(validArtists[0])"
+            >
+              {{ validArtists.map((a) => a.name).join(", ") }}
+            </span>
+          </div>
+          <div
+            v-if="validGroups.length > 0"
+            class="flex min-w-0 items-center gap-1 overflow-hidden"
+          >
+            <Icon
+              icon="solar:users-group-rounded-bold-duotone"
+              class="h-3 w-3 flex-shrink-0"
+            />
+            <span
+              class="cursor-pointer truncate hover:underline"
+              :title="validGroups.map((g) => g.name).join(', ')"
+              @click.prevent.stop="handleGroupClick(validGroups[0])"
+            >
+              {{ validGroups.map((g) => g.name).join(", ") }}
+            </span>
+          </div>
+        </div>
+        <p class="text-muted-foreground w-full truncate text-xs">
+          {{ book.type }} ·
+          {{ book.language_name_local || book.language_name_english }} ·
+          {{ book.page_count }} 페이지
+        </p>
+        <div
+          v-if="!hideTags"
+          class="flex max-h-[4.25rem] min-h-[4.25rem] w-full flex-wrap content-start gap-1 overflow-hidden"
         >
           <button
+            v-for="tag in book.tags"
+            :key="tag.name"
             type="button"
-            data-detail-trigger
-            class="line-clamp-2 min-h-10 w-full text-left text-sm font-semibold"
-            :title="displayTitle"
-            @click.stop="handleCardClick"
+            :class="getTagDisplayInfo(tag).className"
+            class="max-w-full truncate rounded-full"
+            @click.stop="handleTagClick(tag)"
+            @contextmenu.prevent.stop="emit('excludeTag', tag.name)"
           >
-            {{ displayTitle }}
+            {{ getTagDisplayInfo(tag).displayText }}
           </button>
-          <!-- 작가/그룹 정보 -->
-          <p
-            v-if="!hasCreatorInfo"
-            class="text-muted-foreground w-full truncate text-xs"
+        </div>
+        <p class="text-muted-foreground min-h-4 text-xs">
+          <template
+            v-if="book.series_collection_id && book.series_book_count != null"
+            >시리즈 {{ book.series_book_count }}권<span
+              v-if="book.series_read_count != null"
+            >
+              · {{ book.series_read_count }}권 읽음</span
+            ></template
           >
-            작가 정보 없음
-          </p>
-          <div
-            v-if="hasCreatorInfo"
-            class="text-primary flex w-full min-w-0 items-center gap-2 text-xs"
+          <template v-else>{{ isRead ? "읽음" : "안 읽음" }}</template>
+        </p>
+        <template #actions>
+          <Button
+            size="sm"
+            variant="outline"
+            :disabled="isOffline"
+            @click="emit('show-preview', book)"
           >
-            <div
-              v-if="validArtists.length > 0"
-              class="flex min-w-0 items-center gap-1"
-            >
-              <Icon
-                icon="solar:user-bold-duotone"
-                class="h-3 w-3 flex-shrink-0"
-              />
-              <span
-                class="cursor-pointer truncate hover:underline"
-                :title="validArtists.map((a) => a.name).join(', ')"
-                @click.prevent.stop="handleArtistClick(validArtists[0])"
-              >
-                {{ validArtists.map((a) => a.name).join(", ") }}
-              </span>
-            </div>
-            <div
-              v-if="validGroups.length > 0"
-              class="flex min-w-0 items-center gap-1 overflow-hidden"
-            >
-              <Icon
-                icon="solar:users-group-rounded-bold-duotone"
-                class="h-3 w-3 flex-shrink-0"
-              />
-              <span
-                class="cursor-pointer truncate hover:underline"
-                :title="validGroups.map((g) => g.name).join(', ')"
-                @click.prevent.stop="handleGroupClick(validGroups[0])"
-              >
-                {{ validGroups.map((g) => g.name).join(", ") }}
-              </span>
-            </div>
-          </div>
-          <p class="text-muted-foreground w-full truncate text-xs">
-            {{ book.type }} ·
-            {{ book.language_name_local || book.language_name_english }} ·
-            {{ book.page_count }} 페이지
-          </p>
-          <div
-            v-if="!hideTags"
-            class="flex max-h-[4.25rem] min-h-[4.25rem] w-full flex-wrap content-start gap-1 overflow-hidden"
+            <Icon icon="solar:eye-linear" class="size-4" />
+            미리보기
+          </Button>
+          <Button size="sm" @click="handleCardClick">
+            {{ book.series_collection_id ? "시리즈" : "상세" }}
+          </Button>
+          <Button size="sm" variant="ghost" @click="handleDeleteBook"
+            >삭제</Button
           >
-            <button
-              v-for="tag in book.tags"
-              :key="tag.name"
-              type="button"
-              :class="getTagDisplayInfo(tag).className"
-              class="max-w-full truncate rounded-full"
-              @click.stop="handleTagClick(tag)"
-              @contextmenu.prevent.stop="emit('excludeTag', tag.name)"
-            >
-              {{ getTagDisplayInfo(tag).displayText }}
-            </button>
-          </div>
-          <p class="text-muted-foreground min-h-4 text-xs">
-            <template
-              v-if="book.series_collection_id && book.series_book_count != null"
-              >시리즈 {{ book.series_book_count }}권<span
-                v-if="book.series_read_count != null"
-              >
-                · {{ book.series_read_count }}권 읽음</span
-              ></template
-            >
-            <template v-else>{{ isRead ? "읽음" : "안 읽음" }}</template>
-          </p>
-        </CardFooter>
-      </LightCard>
+        </template>
+      </WorkGridCard>
     </ContextMenuTrigger>
 
     <ContextMenuContent>
