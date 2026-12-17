@@ -515,6 +515,41 @@ describe("오프라인 라이브러리 보존", () => {
       });
     });
 
+    it("suggests a series for new numbered image folders without creating it", async () => {
+      const parent = path.join(tmpDir, "Collection");
+      const first = path.join(parent, "Moonlight 1권");
+      const second = path.join(parent, "Moonlight 2권");
+      const other = path.join(tmpDir, "Other", "Moonlight 3권");
+      const different = path.join(parent, "Moonlight 3권.zip");
+      for (const folder of [first, second, other]) {
+        await fs.mkdir(folder, { recursive: true });
+        await fs.writeFile(path.join(folder, "001.jpg"), "image");
+      }
+      await writeTestArchive(different);
+      const firstId = await scanFile(first);
+
+      const result = await handleRescanLibraryFolder(tmpDir, true);
+      const secondBook = await db("Book").where("path", second).first();
+      expect(result).toMatchObject({
+        success: true,
+        added: 3,
+        seriesSuggestions: [
+          {
+            name: "Moonlight",
+            books: [
+              { id: firstId, title: "Moonlight 1권" },
+              { id: secondBook.id, title: "Moonlight 2권" },
+            ],
+          },
+        ],
+      });
+      expect(await db("SeriesCollection").select("id")).toEqual([]);
+      expect(secondBook.series_collection_id).toBeNull();
+      expect(await handleRescanLibraryFolder(tmpDir, true)).toMatchObject({
+        added: 0,
+      });
+    });
+
     it("디스크에 존재하는 오프라인 책은 온라인으로 복귀하고 삭제되지 않음", async () => {
       // 실제 책 폴더 생성 (이미지 1장)
       const bookDir = path.join(tmpDir, "book1");

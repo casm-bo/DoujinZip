@@ -202,6 +202,11 @@ export interface Statistics {
   };
 }
 
+export interface FolderSeriesSuggestion {
+  name: string;
+  books: { id: number; title: string }[];
+}
+
 // ========== 중복 책 정리 ==========
 
 // 중복 그룹 내 개별 사본 정보
@@ -638,6 +643,7 @@ export interface IpcChannels {
       added?: number;
       updated?: number;
       deleted?: number;
+      seriesSuggestions?: FolderSeriesSuggestion[];
       offline?: boolean; // 폴더 접근 불가로 오프라인 처리됨
       offlineCount?: number; // 오프라인 처리된 책 수
       error?: string;

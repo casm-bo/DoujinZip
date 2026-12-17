@@ -1,4 +1,6 @@
 import type { Book } from "../../db/types.js";
+import path from "node:path";
+import type { FolderSeriesSuggestion } from "../../../types/ipc.js";
 import {
   calculateBookConfidence,
   calculateCandidateConfidence,
@@ -106,7 +108,9 @@ function normalizeAndroidSeriesText(value: string): string {
     .replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
-function parseAndroidSeriesTitle(book: Book) {
+function parseAndroidSeriesTitle<T extends Pick<Book, "title" | "artists">>(
+  book: T,
+) {
   const aliases = new Map<
     string,
     { display: string; key: string; numbers: string }
@@ -144,6 +148,47 @@ function parseAndroidSeriesTitle(book: Book) {
     artists,
     episode: episodes.size === 1 ? [...episodes][0] : null,
   };
+}
+
+export function suggestFolderSeries(
+  books: Pick<Book, "id" | "title" | "path">[],
+  newBookIds: ReadonlySet<number>,
+): FolderSeriesSuggestion[] {
+  const groups = new Map<
+    string,
+    {
+      name: string;
+      entries: { id: number; title: string; episode: number }[];
+    }
+  >();
+  for (const book of books) {
+    if (/\.(zip|cbz)$/i.test(book.path)) continue;
+    const { aliases, episode } = parseAndroidSeriesTitle({
+      title: path.basename(book.path),
+    });
+    if (episode === null || aliases.length !== 1) continue;
+    const [alias] = aliases;
+    const key = JSON.stringify([path.dirname(book.path), alias.key]);
+    const group = groups.get(key) ?? { name: alias.display, entries: [] };
+    group.entries.push({ id: book.id, title: book.title, episode });
+    groups.set(key, group);
+  }
+
+  const suggestions: FolderSeriesSuggestion[] = [];
+  for (const { name, entries } of groups.values()) {
+    if (
+      entries.length < 2 ||
+      !entries.some(({ id }) => newBookIds.has(id)) ||
+      new Set(entries.map(({ episode }) => episode)).size !== entries.length
+    )
+      continue;
+    entries.sort((a, b) => a.episode - b.episode);
+    suggestions.push({
+      name,
+      books: entries.map(({ id, title }) => ({ id, title })),
+    });
+  }
+  return suggestions;
 }
 
 function androidDiceSimilarity(left: string, right: string): number {

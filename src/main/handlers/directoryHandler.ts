@@ -23,6 +23,7 @@ import { isImageFile, sortImageFiles } from "../utils/imageFiles.js";
 import { normalizeArtistName } from "../utils/artistName.js";
 import { filterLibraryPathRows } from "../utils/libraryPath.js";
 import { normalizeTagName } from "../utils/tagName.js";
+import { suggestFolderSeries } from "../services/seriesDetection/seriesDetector.js";
 import { notifyCompanionLibraryChanged } from "../services/companion/companionSyncSignal.js";
 import {
   DesktopPresentationService,
@@ -1040,6 +1041,7 @@ export async function scanDirectory(
   updated: number;
   deleted: number;
   foundPaths: Set<string>;
+  newBookIds: number[];
   bookIdsToGenerateThumbnails: number[];
   offline?: boolean; // 루트 접근 불가로 오프라인 처리됨
   offlineCount?: number; // 오프라인 처리된 책 수
@@ -1073,6 +1075,7 @@ export async function scanDirectory(
   let totalAddedCount = 0;
   let totalUpdatedCount = 0;
   let totalDeletedCount = 0;
+  const newBookIds: number[] = [];
   const allBookIdsToGenerateThumbnails: number[] = [];
   const claimedSyncIds = new Set<string>();
 
@@ -1128,6 +1131,7 @@ export async function scanDirectory(
         updated: 0,
         deleted: 0,
         foundPaths: totalFoundBookPathsInScan,
+        newBookIds,
         bookIdsToGenerateThumbnails: [],
         offline: true,
         offlineCount,
@@ -1255,6 +1259,7 @@ export async function scanDirectory(
             );
             if (result.added || result.updated) notifyCompanionLibraryChanged();
             totalAddedCount += result.added;
+            newBookIds.push(...result.newBookIds);
             totalUpdatedCount += result.updated;
             allBookIdsToGenerateThumbnails.push(...result.thumbnailNeeded);
             await removeThumbnailFiles(result.thumbnailRemovals);
@@ -1285,6 +1290,7 @@ export async function scanDirectory(
       );
       if (result.added || result.updated) notifyCompanionLibraryChanged();
       totalAddedCount += result.added;
+      newBookIds.push(...result.newBookIds);
       totalUpdatedCount += result.updated;
       allBookIdsToGenerateThumbnails.push(...result.thumbnailNeeded);
       await removeThumbnailFiles(result.thumbnailRemovals);
@@ -1390,6 +1396,7 @@ export async function scanDirectory(
       updated: totalUpdatedCount,
       deleted: totalDeletedCount,
       foundPaths: totalFoundBookPathsInScan,
+      newBookIds,
       bookIdsToGenerateThumbnails: allBookIdsToGenerateThumbnails,
       offline: cleanupResult.offline,
     };
@@ -1475,10 +1482,12 @@ export const handleRescanLibraryFolder = async (
   newOnly = false,
 ) => {
   try {
-    const { added, updated, deleted, offline } = await scanDirectory(
-      folderPath,
-      { force: !newOnly, newOnly, preserveMissingSyncIds: true },
-    );
+    const { added, updated, deleted, offline, newBookIds } =
+      await scanDirectory(folderPath, {
+        force: !newOnly,
+        newOnly,
+        preserveMissingSyncIds: true,
+      });
 
     // 폴더 접근 불가로 오프라인 처리된 경우 썸네일 생성 생략
     // (소스 파일이 없어 실패만 반복하므로)
@@ -1507,7 +1516,30 @@ export const handleRescanLibraryFolder = async (
 
     if (newOnly) {
       if (added || updated) broadcastBooksUpdated();
-      return { success: true, added, updated, deleted, offline: false };
+      let seriesSuggestions;
+      if (newBookIds.length > 0) {
+        try {
+          const candidates = await db<Book>("Book")
+            .select("id", "title", "path")
+            .whereLike("path", `${folderPath}%`)
+            .where("is_offline", false)
+            .whereNull("series_collection_id");
+          seriesSuggestions = suggestFolderSeries(
+            filterLibraryPathRows(candidates, folderPath),
+            new Set(newBookIds),
+          );
+        } catch (error) {
+          console.error("[Main] 폴더 시리즈 제안 실패:", error);
+        }
+      }
+      return {
+        success: true,
+        added,
+        updated,
+        deleted,
+        offline: false,
+        seriesSuggestions,
+      };
     }
 
     const candidates = await db("Book")
