@@ -860,6 +860,46 @@ describe("handleGetBooks - 통합 테스트", () => {
       ]);
     });
 
+    it("sorts grouped series by their most recently added volume and keeps the representative", async () => {
+      const [seriesId] = await db("SeriesCollection").insert({
+        name: "Recent volume",
+      });
+      const cover = await seedBook(db, {
+        path: "/sort/first",
+        added_at: "2026-01-01 12:00:00",
+        series_collection_id: seriesId,
+        series_order_index: 0,
+      });
+      const standalone = await seedBook(db, {
+        path: "/sort/standalone",
+        added_at: "2026-02-01 12:00:00",
+      });
+      const newestVolume = await seedBook(db, {
+        path: "/sort/second",
+        added_at: standalone.added_at,
+        series_collection_id: seriesId,
+        series_order_index: 1,
+      });
+
+      const ids = async (params: FilterParams) =>
+        (await handleGetBooks({ ...params, sortBy: "added_at" })).data.map(
+          (book) => book.id,
+        );
+      expect(await ids({ sortOrder: "desc" })).toEqual([
+        cover.id,
+        standalone.id,
+      ]);
+      expect(await ids({ sortOrder: "asc" })).toEqual([
+        standalone.id,
+        cover.id,
+      ]);
+      expect(await ids({ sortOrder: "desc", groupSeries: false })).toEqual([
+        newestVolume.id,
+        standalone.id,
+        cover.id,
+      ]);
+    });
+
     it("ungrouped series return individual books and individual read filters", async () => {
       const [seriesId] = await db("SeriesCollection").insert({
         name: "Ungroup",

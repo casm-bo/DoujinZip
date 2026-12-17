@@ -539,6 +539,22 @@ export const handleGetBooks = async (
     mainQuery.orderByRaw(
       `CAST(sub.hitomi_id AS INTEGER) ${sortOrder}, sub.id ${sortOrder}`,
     );
+  } else if (sortBy === "added_at" && params.groupSeries !== false) {
+    mainQuery
+      .select("sub.*")
+      .leftJoin(
+        "Book as latest",
+        "latest.id",
+        db.raw(`(
+        SELECT member.id FROM Book AS member
+        WHERE member.series_collection_id = sub.series_collection_id
+        ORDER BY member.added_at DESC, member.id DESC
+        LIMIT 1
+      )`),
+      )
+      .orderByRaw(
+        `COALESCE(latest.added_at, sub.added_at) ${sortOrder}, COALESCE(latest.id, sub.id) ${sortOrder}`,
+      );
   } else {
     mainQuery.orderBy(`sub.${sortBy}`, sortOrder).orderBy("sub.id", sortOrder);
   }
