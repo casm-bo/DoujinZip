@@ -1167,7 +1167,7 @@ async function performDirectoryScan(
       };
     }
 
-    let fingerprint = null;
+    let fingerprint: string | null = null;
     if (automatic) {
       fingerprint = await fingerprintLibraryFolder(
         directoryPath,
