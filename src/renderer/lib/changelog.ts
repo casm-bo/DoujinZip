@@ -27,6 +27,18 @@ type HistoricalChange = Omit<Change, "type"> & {
 
 const changelogHistory: { version: string; changes: HistoricalChange[] }[] = [
   {
+    version: "2.10.0",
+    changes: [
+      {
+        type: "feature",
+        title: "✨ 기능",
+        items: [
+          "설정의 라이브러리 폴더에서 새 책 찾기를 누르면 직접 복사한 ZIP·CBZ와 이미지 폴더를 찾아 등록합니다. 이미 등록된 책은 건너뜁니다.",
+        ],
+      },
+    ],
+  },
+  {
     version: "2.9.2",
     changes: [
       {
