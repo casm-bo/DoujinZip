@@ -24,7 +24,6 @@ import {
   ContextMenuItem,
 } from "@/components/ui/context-menu";
 import * as api from "@/api";
-import { Input } from "@/components/ui/input";
 import { Icon } from "@iconify/vue";
 import { useMutation, useQuery } from "@tanstack/vue-query";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
@@ -39,7 +38,6 @@ import {
   getThumbnailUrl,
   removeBookFromSeries,
   reorderBooksInSeries,
-  updateSeriesCollection,
 } from "../../api";
 import AddBookToSeriesDialog from "./AddBookToSeriesDialog.vue";
 import BookDetailDialog from "./BookDetailDialog.vue";
@@ -83,9 +81,7 @@ const searchInDownloader = (text: string, prefix: string) => {
 };
 
 // 편집 모드
-const isEditing = ref(false);
 const metadataEditing = ref(false);
-const editName = ref("");
 
 // 책 추가 다이얼로그
 const showAddBookDialog = ref(false);
@@ -157,21 +153,6 @@ watch(
   { immediate: true },
 );
 
-// 시리즈 정보 업데이트 뮤테이션
-const updateMutation = useMutation({
-  mutationFn: ({ id, data }: { id: number; data: { name?: string } }) =>
-    updateSeriesCollection(id, data),
-  onSuccess: () => {
-    toast.success("시리즈 정보가 업데이트되었습니다");
-    isEditing.value = false;
-    refetch();
-    emit("updated");
-  },
-  onError: (error) => {
-    toast.error(`업데이트 실패: ${error.message}`);
-  },
-});
-
 // 책 제거 뮤테이션
 const removeBookMutation = useMutation({
   mutationFn: removeBookFromSeries,
@@ -237,43 +218,6 @@ const scheduleReorder = () => {
 };
 
 onBeforeUnmount(flushReorder);
-
-// props.series 변경 시 편집 폼 초기화
-watch(
-  () => props.series,
-  (newSeries) => {
-    if (newSeries) {
-      editName.value = newSeries.name;
-    }
-  },
-  { immediate: true },
-);
-
-// 편집 시작
-const startEdit = () => {
-  isEditing.value = true;
-  editName.value = seriesDetail.value?.name || props.series?.name || "";
-};
-
-// 편집 취소
-const cancelEdit = () => {
-  isEditing.value = false;
-  editName.value = seriesDetail.value?.name || props.series?.name || "";
-};
-
-// 저장
-const saveEdit = () => {
-  if (!props.series) return;
-  if (!editName.value.trim()) {
-    toast.error("시리즈 제목을 입력해주세요");
-    return;
-  }
-
-  updateMutation.mutate({
-    id: props.series.id,
-    data: { name: editName.value.trim() },
-  });
-};
 
 // 책 제거 요청
 const handleRemoveBook = (bookId: number) => {
@@ -536,20 +480,13 @@ const excludeBookIds = computed(() => books.value.map((book) => book.id));
                 v-if="series"
                 :target="{ kind: 'series', id: series.id }"
                 :sources="coverSources"
-                :disabled="isEditing || metadataEditing"
+                :disabled="metadataEditing"
                 @updated="handleEpisodeUpdated"
               />
             </div>
             <div class="flex min-w-0 flex-1 flex-col gap-3">
               <div class="flex flex-wrap items-start justify-between gap-3">
-                <Input
-                  v-if="isEditing"
-                  v-model="editName"
-                  class="h-auto flex-1 py-2 text-xl font-bold"
-                  aria-label="시리즈 제목"
-                />
                 <h2
-                  v-else
                   class="text-2xl font-bold"
                   @contextmenu.prevent="
                     searchInDownloader(
@@ -565,24 +502,16 @@ const excludeBookIds = computed(() => books.value.map((book) => book.id));
                   }}
                 </h2>
                 <div class="flex shrink-0 gap-2">
-                  <template v-if="isEditing">
-                    <Button variant="outline" size="sm" @click="cancelEdit">
-                      취소
-                    </Button>
-                    <Button
-                      size="sm"
-                      :disabled="updateMutation.isPending.value"
-                      @click="saveEdit"
-                    >
-                      저장
-                    </Button>
-                  </template>
-                  <Button v-else variant="outline" size="sm" @click="startEdit">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    :disabled="!metadataSeed"
+                    @click="metadataEditing = true"
+                  >
                     <Icon icon="solar:pen-bold-duotone" class="mr-2 h-4 w-4" />
-                    이름 변경
+                    시리즈 편집
                   </Button>
                   <Button
-                    v-if="!isEditing"
                     variant="destructive"
                     size="sm"
                     @click="showDeleteSeriesDialog = true"
@@ -595,13 +524,6 @@ const excludeBookIds = computed(() => books.value.map((book) => book.id));
                   </Button>
                 </div>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                :disabled="!metadataSeed"
-                @click="metadataEditing = true"
-                >메타데이터 편집</Button
-              >
               <div class="grid gap-2">
                 <MetadataField
                   label="Hitomi ID"
@@ -931,6 +853,7 @@ const excludeBookIds = computed(() => books.value.map((book) => book.id));
   </Dialog>
   <PresentationEditor
     v-model:open="metadataEditing"
+    series
     :initial="metadataSeed"
     @saved="handleEpisodeUpdated"
   />
