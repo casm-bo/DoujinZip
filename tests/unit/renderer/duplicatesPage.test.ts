@@ -8,6 +8,7 @@ import type { DuplicateGroup } from "../../../src/types/ipc";
 const api = vi.hoisted(() => ({
   getDuplicateGroups: vi.fn(),
   dismissMissingIdBooks: vi.fn(),
+  dismissTitleDuplicates: vi.fn(),
   deleteDuplicateBooks: vi.fn(),
   getThumbnailUrl: vi.fn(() => ""),
 }));
@@ -190,6 +191,26 @@ const testGroup = (
     is_offline: offlineIds.includes(id),
   })),
 });
+
+it("dismisses the selected books in one matching title group", async () => {
+  await mount("title", [testGroup("a", [1, 2, 3])]);
+  const dismiss = button("선택한 책은 서로 중복 아님");
+  expect(dismiss.disabled).toBe(true);
+  host.querySelector<HTMLElement>('[data-book-id="1"]')!.click();
+  host.querySelector<HTMLElement>('[data-book-id="2"]')!.click();
+  await flush();
+  expect(dismiss.disabled).toBe(false);
+  dismiss.click();
+  await flush();
+  expect(api.dismissTitleDuplicates).toHaveBeenCalledExactlyOnceWith(
+    "a",
+    [1, 2],
+  );
+  expect(api.dismissMissingIdBooks).not.toHaveBeenCalled();
+  expect(api.deleteDuplicateBooks).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("0개 선택됨");
+});
+
 it("selects a Ctrl+Shift range across groups and excludes offline rows", async () => {
   await mount("title", [
     testGroup("a", [1, 2, 3], [2]),

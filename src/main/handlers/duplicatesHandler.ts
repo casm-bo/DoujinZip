@@ -100,6 +100,20 @@ export const handleGetDuplicateGroups = async () => {
           .groupBy("title")
           .having(db.raw("count(*) > 1")),
       )
+      .whereExists(
+        db("Book as candidate")
+          .select(db.raw("1"))
+          .where("candidate.title", db.ref("Book.title"))
+          .where("candidate.id", "!=", db.ref("Book.id"))
+          .where("candidate.is_offline", false)
+          .whereNotExists(
+            db("TitleDuplicateReview")
+              .select(db.raw("1"))
+              .where("TitleDuplicateReview.title", db.ref("Book.title"))
+              .whereRaw("first_book_id = MIN(Book.id, candidate.id)")
+              .whereRaw("second_book_id = MAX(Book.id, candidate.id)"),
+          ),
+      )
       .orderBy("id");
 
     if (titleRows.length > 0) {
@@ -168,6 +182,55 @@ export const handleDismissMissingIdBooks = async (bookIds: number[]) => {
   }
 };
 
+export const handleDismissTitleDuplicates = async (
+  title: string,
+  bookIds: number[],
+) => {
+  if (
+    typeof title !== "string" ||
+    title === "" ||
+    !Array.isArray(bookIds) ||
+    bookIds.some((id) => !Number.isSafeInteger(id) || id <= 0) ||
+    new Set(bookIds).size < 2
+  ) {
+    return {
+      success: false,
+      error: "같은 제목의 책을 두 권 이상 선택해 주세요.",
+    };
+  }
+  try {
+    const selectedIds = [...new Set(bookIds)];
+    const bindings = [title, JSON.stringify(selectedIds)];
+    return await db.transaction(async (trx) => {
+      const selected = trx("Book")
+        .whereRaw(
+          "title = ? AND id IN (SELECT value FROM json_each(?))",
+          bindings,
+        )
+        .where("is_offline", false);
+      const match = await selected.clone().count({ count: "*" }).first();
+      if (Number(match?.count) !== selectedIds.length) {
+        return {
+          success: false,
+          error: "책 목록이 변경되었습니다. 다시 선택해 주세요.",
+        };
+      }
+      await trx.raw(
+        `WITH selected AS ?
+         INSERT INTO TitleDuplicateReview (first_book_id, second_book_id, title)
+         SELECT first.id, second.id, first.title
+         FROM selected AS first JOIN selected AS second ON first.id < second.id
+         ON CONFLICT (first_book_id, second_book_id, title) DO NOTHING`,
+        [selected.select("id", "title")],
+      );
+      return { success: true };
+    });
+  } catch (error) {
+    console.error("[Main] 제목 일치 책 검토 저장 실패:", error);
+    return { success: false, error: (error as Error).message };
+  }
+};
+
 export const handleDeleteDuplicateBooks = async (
   bookIds: number[],
   permanent: boolean,
@@ -211,6 +274,9 @@ export const handleDeleteDuplicateBooks = async (
 };
 
 export function registerDuplicatesHandlers() {
+  ipcMain.handle("dismiss-title-duplicates", (_event, request) =>
+    handleDismissTitleDuplicates(request?.title, request?.bookIds),
+  );
   ipcMain.handle("dismiss-missing-id-books", (_event, bookIds) =>
     handleDismissMissingIdBooks(bookIds),
   );

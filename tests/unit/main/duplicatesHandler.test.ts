@@ -45,6 +45,7 @@ import {
   handleGetDuplicateGroups,
   handleDeleteDuplicateBooks,
   handleDismissMissingIdBooks,
+  handleDismissTitleDuplicates,
 } from "../../../src/main/handlers/duplicatesHandler.js";
 import {
   createTestDb,
@@ -144,6 +145,43 @@ describe("handleGetDuplicateGroups", () => {
     expect(result.groups![0].matchType).toBe("title");
     expect(result.groups![0].key).toBe("중복 제목");
     expect(result.groups![0].books).toHaveLength(2);
+  });
+
+  it("remembers the selected title pairs and checks new books and ID matches", async () => {
+    const title = "동일 제목";
+    const first = await seedBook(db, { title, hitomi_id: "123" });
+    const second = await seedBook(db, { title });
+    const third = await seedBook(db, { title });
+    const ids = [first.id, second.id, third.id];
+    expect(
+      await handleDismissTitleDuplicates(title, [...ids, 999999]),
+    ).toMatchObject({ success: false });
+
+    expect(await handleDismissTitleDuplicates(title, ids.slice(0, 2))).toEqual({
+      success: true,
+    });
+    expect(
+      (await handleGetDuplicateGroups()).groups?.[0].books.map(
+        (book) => book.id,
+      ),
+    ).toEqual(ids);
+    expect(await handleDismissTitleDuplicates(title, ids)).toEqual({
+      success: true,
+    });
+    expect((await handleGetDuplicateGroups()).groups).toEqual([]);
+    expect(await db("Book").pluck("id")).toEqual(ids);
+
+    const fourth = await seedBook(db, { title });
+    expect(
+      (await handleGetDuplicateGroups()).groups?.[0].books.map(
+        (book) => book.id,
+      ),
+    ).toEqual([...ids, fourth.id]);
+    await db("Book").where("id", second.id).update({ hitomi_id: "123" });
+    expect((await handleGetDuplicateGroups()).groups?.[0]).toMatchObject({
+      matchType: "hitomi_id",
+      books: [{ id: first.id }, { id: second.id }],
+    });
   });
 
   it("hitomi_id가 같은 책 → hitomi_id 그룹 (제목이 달라도)", async () => {

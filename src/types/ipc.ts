@@ -441,6 +441,10 @@ export interface IpcChannels {
     request: number[];
     response: { success: boolean; reviewedCount?: number; error?: string };
   };
+  "dismiss-title-duplicates": {
+    request: { title: string; bookIds: number[] };
+    response: { success: boolean; error?: string };
+  };
 
   "get-library-size": {
     request: void;

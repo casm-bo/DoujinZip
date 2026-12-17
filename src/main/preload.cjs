@@ -18,6 +18,7 @@ const invokeChannels = new Set([
   "delete-book",
   "delete-duplicate-books",
   "dismiss-missing-id-books",
+  "dismiss-title-duplicates",
   "delete-preset",
   "delete-series-collection",
   "download-temp-thumbnail",

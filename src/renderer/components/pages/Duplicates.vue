@@ -2,6 +2,7 @@
 import {
   deleteDuplicateBooks,
   dismissMissingIdBooks,
+  dismissTitleDuplicates,
   getDuplicateGroups,
   getThumbnailUrl,
 } from "@/api";
@@ -191,13 +192,27 @@ const performDelete = async (permanent: boolean) => {
 const confirmTrash = () => performDelete(false);
 const confirmPermanent = () => performDelete(true);
 
-const dismissSelection = async () => {
-  if (isBusy.value || !canDismissSelection.value) return;
+const selectedTitleIds = (group: DuplicateGroup) =>
+  group.books
+    .filter((book) => !book.is_offline && isSelected(book.id))
+    .map((book) => book.id);
+
+const dismissSelection = async (group?: DuplicateGroup) => {
+  if (isBusy.value) return;
+  const bookIds = group ? selectedTitleIds(group) : [...selectedIds.value];
+  if (group ? bookIds.length < 2 : !canDismissSelection.value) return;
   isReviewing.value = true;
   try {
-    const count = await dismissMissingIdBooks([...selectedIds.value]);
-    toast.success(`${count}개를 중복 아님으로 처리했습니다.`);
-    selectedIds.value = new Set();
+    if (group) {
+      await dismissTitleDuplicates(group.key, bookIds);
+      toast.success("선택한 책을 서로 중복 아님으로 처리했습니다.");
+    } else {
+      const count = await dismissMissingIdBooks(bookIds);
+      toast.success(`${count}개를 중복 아님으로 처리했습니다.`);
+    }
+    const remainingIds = new Set(selectedIds.value);
+    for (const id of bookIds) remainingIds.delete(id);
+    selectedIds.value = remainingIds;
     await queryClient.invalidateQueries({ queryKey: ["duplicateGroups"] });
   } catch (error) {
     toast.error(
@@ -268,6 +283,15 @@ const dismissSelection = async () => {
             <span class="text-muted-foreground text-sm">
               {{ group.books.length }}개의 책
             </span>
+            <Button
+              v-if="group.matchType === 'title'"
+              variant="outline"
+              size="sm"
+              :disabled="isBusy || selectedTitleIds(group).length < 2"
+              @click="dismissSelection(group)"
+            >
+              선택한 책은 서로 중복 아님
+            </Button>
             <span
               v-if="isGroupFullySelected(group)"
               class="text-destructive ml-auto flex items-center gap-1 text-sm font-medium whitespace-nowrap"
@@ -388,7 +412,7 @@ const dismissSelection = async () => {
         <Button
           variant="outline"
           :disabled="!canDismissSelection || isBusy"
-          @click="dismissSelection"
+          @click="dismissSelection()"
         >
           중복 아님
         </Button>
