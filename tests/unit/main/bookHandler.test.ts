@@ -388,6 +388,7 @@ import { store as configStore } from "../../../src/main/handlers/configHandler.j
 import {
   handleCreateSeriesCollection,
   handleAppendFolderSeriesBooks,
+  handleReorderBooksInSeries,
   handleGetSeriesCollections,
   handleDeleteSeriesCollection,
 } from "../../../src/main/handlers/seriesCollectionHandler.js";
@@ -409,6 +410,29 @@ describe("handleGetBooks - 통합 테스트", () => {
 
   beforeEach(async () => {
     await truncateAll(db);
+  });
+
+  it("saves a series reorder without changing the revision of an unaffected episode", async () => {
+    const [seriesId] = await db("SeriesCollection").insert({ name: "Order" });
+    const [first, second, third] = await Promise.all(
+      [1, 2, 3].map((series_order_index) =>
+        seedBook(db, { series_collection_id: seriesId, series_order_index }),
+      ),
+    );
+    expect(
+      await handleReorderBooksInSeries(seriesId, [
+        third.id,
+        second.id,
+        first.id,
+      ]),
+    ).toEqual({ success: true });
+    const rows = await db("Book")
+      .where("series_collection_id", seriesId)
+      .orderBy("series_order_index");
+    expect(rows.map(({ id }) => id)).toEqual([third.id, second.id, first.id]);
+    expect(rows[1].series_state_updated_at).toBe(
+      second.series_state_updated_at,
+    );
   });
 
   it("appends suggested books in order without moving a book already assigned", async () => {

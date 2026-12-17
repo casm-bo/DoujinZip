@@ -1157,15 +1157,14 @@ export async function handleReorderBooksInSeries(
           "시리즈에 속한 모든 책을 정확히 한 번씩 보내야 합니다.",
         );
       }
-      for (let i = 0; i < bookIds.length; i++) {
-        const updated = await trx("Book")
-          .where({ id: bookIds[i], series_collection_id: seriesId })
-          .update({
-            series_order_index: i + 1,
-          });
-        if (updated !== 1)
-          throw new Error("시리즈 순서 저장 중 책이 변경되었습니다.");
-      }
+      await trx.raw(
+        `UPDATE Book
+         SET series_order_index = ordered.key + 1
+         FROM json_each(?) AS ordered
+         WHERE Book.id = ordered.value AND Book.series_collection_id = ?
+           AND Book.series_order_index IS NOT ordered.key + 1`,
+        [JSON.stringify(bookIds), seriesId],
+      );
 
       // 시리즈를 수동 편집으로 표시
       await trx("SeriesCollection").where("id", seriesId).update({

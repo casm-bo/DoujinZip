@@ -122,6 +122,7 @@ let pendingReorder: {
 } | null = null;
 let reorderRevision = 0;
 let reorderWriteChain: Promise<void> = Promise.resolve();
+let optimisticSeriesId: number | null = null;
 
 // 시리즈 상세 조회
 const { data: seriesDetail, refetch } = useQuery({
@@ -149,7 +150,7 @@ watch(
 watch(
   () => seriesDetail.value,
   (detail) => {
-    if (detail?.books) {
+    if (detail?.books && detail.id !== optimisticSeriesId) {
       books.value = [...detail.books];
     }
   },
@@ -209,12 +210,14 @@ const flushReorder = () => {
     .then(() => reorderBooksInSeries(payload.seriesId, payload.bookIds))
     .then(() => {
       if (payload.revision !== reorderRevision) return;
+      optimisticSeriesId = null;
       toast.success("순서가 변경되었습니다");
       void refetch();
       emit("updated");
     })
     .catch((error: Error) => {
       if (payload.revision !== reorderRevision) return;
+      optimisticSeriesId = null;
       toast.error(`순서 변경 실패: ${error.message}`);
       void refetch();
     });
@@ -222,6 +225,7 @@ const flushReorder = () => {
 
 const scheduleReorder = () => {
   if (!props.series) return;
+  optimisticSeriesId = props.series.id;
   reorderRevision += 1;
   pendingReorder = {
     seriesId: props.series.id,
@@ -418,8 +422,12 @@ const getArtistNames = (book: Book) => {
 };
 
 // 드래그 앤 드롭 핸들러
-const handleDragStart = (index: number) => {
+const handleDragStart = (event: DragEvent, index: number) => {
   draggedIndex.value = index;
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(books.value[index].id));
+  }
 };
 
 const handleDragOver = (e: DragEvent, index: number) => {
@@ -428,30 +436,39 @@ const handleDragOver = (e: DragEvent, index: number) => {
     dragOverIndex.value = null;
     return;
   }
-  dragOverIndex.value = index;
   const bounds = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  dragOverIndex.value = index;
   dragOverPosition.value =
     e.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
 };
 
-const handleDragLeave = () => {
-  dragOverIndex.value = null;
+const handleDragLeave = (event: DragEvent) => {
+  if (
+    !(event.currentTarget as HTMLElement).contains(
+      event.relatedTarget as Node | null,
+    )
+  )
+    dragOverIndex.value = null;
 };
 
-const handleDrop = (index: number) => {
+const handleDrop = (event: DragEvent, index: number) => {
   if (draggedIndex.value === null || draggedIndex.value === index) {
     draggedIndex.value = null;
     dragOverIndex.value = null;
     return;
   }
 
-  books.value = reorderForDrop(
+  const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  const reordered = reorderForDrop(
     books.value,
     draggedIndex.value,
     index,
-    dragOverPosition.value,
+    event.clientY < bounds.top + bounds.height / 2 ? "before" : "after",
   );
-  scheduleReorder();
+  if (reordered.some((book, position) => book !== books.value[position])) {
+    books.value = reordered;
+    scheduleReorder();
+  }
 
   draggedIndex.value = null;
   dragOverIndex.value = null;
@@ -679,30 +696,25 @@ const excludeBookIds = computed(() => books.value.map((book) => book.id));
 
             <div class="space-y-1">
               <template v-for="(book, index) in books" :key="book.id">
-                <!-- 드롭 위치 표시줄 -->
-                <div
-                  v-if="
-                    dragOverIndex === index &&
-                    dragOverPosition === 'before' &&
-                    draggedIndex !== null &&
-                    draggedIndex !== index
-                  "
-                  class="bg-primary h-0.5 rounded-full transition-all"
-                />
-
                 <ContextMenu>
                   <ContextMenuTrigger as-child>
                     <div
-                      class="group flex items-stretch gap-3 rounded-lg border p-2 transition-colors"
+                      class="group relative flex items-stretch gap-3 rounded-lg border p-2 transition-colors"
                       :class="{
                         'opacity-40': draggedIndex === index,
                         'hover:bg-accent/50': draggedIndex !== index,
+                        'before:bg-primary before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-0.5':
+                          dragOverIndex === index &&
+                          dragOverPosition === 'before',
+                        'after:bg-primary after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5':
+                          dragOverIndex === index &&
+                          dragOverPosition === 'after',
                       }"
                       draggable="true"
-                      @dragstart="handleDragStart(index)"
+                      @dragstart="handleDragStart($event, index)"
                       @dragover="handleDragOver($event, index)"
                       @dragleave="handleDragLeave"
-                      @drop="handleDrop(index)"
+                      @drop.prevent="handleDrop($event, index)"
                       @dragend="handleDragEnd"
                     >
                       <!-- 썸네일 -->
@@ -714,6 +726,7 @@ const excludeBookIds = computed(() => books.value.map((book) => book.id));
                           v-if="getCoverUrl(book)"
                           :src="getCoverUrl(book)"
                           :alt="book.title"
+                          draggable="false"
                           class="h-full w-full object-cover"
                           @error="
                             (e) =>
@@ -902,16 +915,6 @@ const excludeBookIds = computed(() => books.value.map((book) => book.id));
                     >
                   </ContextMenuContent>
                 </ContextMenu>
-
-                <div
-                  v-if="
-                    dragOverIndex === index &&
-                    dragOverPosition === 'after' &&
-                    draggedIndex !== null &&
-                    draggedIndex !== index
-                  "
-                  class="bg-primary h-0.5 rounded-full transition-all"
-                />
               </template>
 
               <div
