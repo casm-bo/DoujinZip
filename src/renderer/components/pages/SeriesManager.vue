@@ -1,16 +1,6 @@
 <script setup lang="ts">
 import HelpDialog from "@/components/common/HelpDialog.vue";
 import SmartSearchInput from "@/components/common/SmartSearchInput.vue";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -51,12 +41,12 @@ import type {
   SeriesCollectionWithBooks,
 } from "../../../main/db/types";
 import {
-  deleteSeriesCollection,
   getSeriesCollections,
   ipcRenderer,
   runSeriesDetection,
 } from "../../api";
 import CreateSeriesDialog from "../feature/CreateSeriesDialog.vue";
+import DeleteSeriesDialog from "../feature/DeleteSeriesDialog.vue";
 import SeriesCollectionCard from "../feature/SeriesCollectionCard.vue";
 import SeriesCollectionRowCard from "../feature/SeriesCollectionRowCard.vue";
 import SeriesDetailDialog from "../feature/SeriesDetailDialog.vue";
@@ -186,7 +176,6 @@ debouncedWatch(
 const showDetectionDialog = ref(false);
 const showDetailDialog = ref(false);
 const showCreateDialog = ref(false);
-const showDeleteDialog = ref(false);
 const selectedSeries = ref<SeriesCollectionWithBooks | null>(null);
 const seriesToDelete = ref<number[]>([]);
 
@@ -338,35 +327,6 @@ const detectionMutation = useMutation({
   },
 });
 
-// 시리즈 삭제 뮤테이션
-const deleteMutation = useMutation({
-  mutationFn: async (seriesIds: number[]) => {
-    const failedIds: number[] = [];
-    for (const seriesId of seriesIds) {
-      try {
-        await deleteSeriesCollection(seriesId);
-      } catch {
-        failedIds.push(seriesId);
-      }
-    }
-    return { deletedCount: seriesIds.length - failedIds.length, failedIds };
-  },
-  onSuccess: ({ deletedCount, failedIds }) => {
-    if (failedIds.length > 0) {
-      toast.warning(
-        `${deletedCount}개 삭제 완료, ${failedIds.length}개 삭제 실패`,
-      );
-    } else {
-      toast.success(`${deletedCount}개 시리즈가 삭제되었습니다`);
-    }
-    selectedSeriesIds.value = new Set(failedIds);
-    queryClient.invalidateQueries({ queryKey: ["seriesCollections"] });
-  },
-  onError: (error) => {
-    toast.error(`삭제 실패: ${error.message}`);
-  },
-});
-
 // 자동 감지 다이얼로그 열기
 const handleRunDetection = () => {
   showDetectionDialog.value = true;
@@ -387,22 +347,11 @@ const handleSeriesClick = (series: SeriesCollection) => {
 // 시리즈 삭제 요청
 const handleDeleteSeries = (seriesId: number) => {
   seriesToDelete.value = [seriesId];
-  showDeleteDialog.value = true;
 };
 
 const handleDeleteSelected = () => {
   if (selectedSeriesIds.value.size === 0) return;
   seriesToDelete.value = [...selectedSeriesIds.value];
-  showDeleteDialog.value = true;
-};
-
-// 시리즈 삭제 확정
-const confirmDelete = () => {
-  if (seriesToDelete.value.length > 0) {
-    deleteMutation.mutate([...seriesToDelete.value]);
-    seriesToDelete.value = [];
-  }
-  showDeleteDialog.value = false;
 };
 
 // 정렬 기준 설정
@@ -490,7 +439,7 @@ useScrollRestoration("main");
         </Button>
         <Button
           variant="destructive"
-          :disabled="selectedCount === 0 || deleteMutation.isPending.value"
+          :disabled="selectedCount === 0 || seriesToDelete.length > 0"
           @click="handleDeleteSelected"
         >
           <Icon
@@ -690,26 +639,10 @@ useScrollRestoration("main");
       <!-- 새 시리즈 만들기 다이얼로그 -->
       <CreateSeriesDialog v-model:open="showCreateDialog" @created="refetch" />
 
-      <!-- 시리즈 삭제 확인 다이얼로그 -->
-      <AlertDialog
-        :open="showDeleteDialog"
-        @update:open="showDeleteDialog = $event"
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>시리즈 삭제</AlertDialogTitle>
-            <AlertDialogDescription>
-              선택한 {{ seriesToDelete.length }}개 시리즈를 삭제하시겠습니까?
-              시리즈에 속한 책들은 시리즈에서 제거되지만 책 자체는 삭제되지
-              않습니다.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>취소</AlertDialogCancel>
-            <AlertDialogAction @click="confirmDelete">삭제</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <DeleteSeriesDialog
+        v-model="seriesToDelete"
+        @completed="selectedSeriesIds = new Set($event)"
+      />
     </div>
   </div>
 </template>

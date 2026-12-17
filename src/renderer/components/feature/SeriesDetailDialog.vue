@@ -33,7 +33,6 @@ import type { SeriesCollectionWithBooks } from "../../../main/db/types";
 import type { Book } from "../../../types/ipc";
 import {
   ipcRenderer,
-  deleteSeriesCollection,
   getSeriesCollectionById,
   getThumbnailUrl,
   removeBookFromSeries,
@@ -47,6 +46,7 @@ import MetadataField from "./MetadataField.vue";
 import { reorderForDrop, type DropPosition } from "./seriesReorder";
 import { getSeriesResumeTarget } from "./seriesResume";
 import DeleteGalleryDialog from "./DeleteGalleryDialog.vue";
+import DeleteSeriesDialog from "./DeleteSeriesDialog.vue";
 import CoverActions from "./CoverActions.vue";
 
 interface Props {
@@ -89,7 +89,7 @@ const showAddBookDialog = ref(false);
 // 책 제거 확인 다이얼로그
 const showRemoveDialog = ref(false);
 const deleteTarget = ref<Book | null>(null);
-const showDeleteSeriesDialog = ref(false);
+const seriesToDelete = ref<number[]>([]);
 const bookToRemove = ref<number | null>(null);
 
 // 드래그 앤 드롭 상태
@@ -164,17 +164,6 @@ const removeBookMutation = useMutation({
   onError: (error) => {
     toast.error(`제거 실패: ${error.message}`);
   },
-});
-
-const deleteSeriesMutation = useMutation({
-  mutationFn: () => deleteSeriesCollection(props.series!.id),
-  onSuccess: () => {
-    toast.success("시리즈를 삭제했습니다. 에피소드는 유지됩니다");
-    showDeleteSeriesDialog.value = false;
-    emit("update:open", false);
-    emit("updated");
-  },
-  onError: (error) => toast.error(`시리즈 삭제 실패: ${error.message}`),
 });
 
 const flushReorder = () => {
@@ -514,7 +503,7 @@ const excludeBookIds = computed(() => books.value.map((book) => book.id));
                   <Button
                     variant="destructive"
                     size="sm"
-                    @click="showDeleteSeriesDialog = true"
+                    @click="series && (seriesToDelete = [series.id])"
                   >
                     <Icon
                       icon="solar:trash-bin-trash-bold-duotone"
@@ -865,29 +854,15 @@ const excludeBookIds = computed(() => books.value.map((book) => book.id));
     @updated="handleEpisodeUpdated"
   />
 
-  <AlertDialog
-    :open="showDeleteSeriesDialog"
-    @update:open="showDeleteSeriesDialog = $event"
-  >
-    <AlertDialogContent>
-      <AlertDialogHeader>
-        <AlertDialogTitle>시리즈를 삭제하시겠습니까?</AlertDialogTitle>
-        <AlertDialogDescription>
-          시리즈만 삭제합니다. 안에 있던 에피소드와 실제 파일은 삭제하지
-          않습니다.
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>취소</AlertDialogCancel>
-        <AlertDialogAction
-          :disabled="deleteSeriesMutation.isPending.value"
-          @click="deleteSeriesMutation.mutate()"
-        >
-          시리즈 삭제
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <DeleteSeriesDialog
+    v-model="seriesToDelete"
+    @completed="
+      (failed) => {
+        if (!failed.length) emit('update:open', false);
+        void handleEpisodeUpdated();
+      }
+    "
+  />
 
   <!-- 책 추가 다이얼로그 -->
   <AddBookToSeriesDialog
