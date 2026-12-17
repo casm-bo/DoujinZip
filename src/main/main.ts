@@ -26,7 +26,6 @@ import {
   registerConfigHandlers,
 } from "./handlers/configHandler.js";
 import {
-  cleanupMissingBooks,
   registerDirectoryHandlers,
   scanDirectory,
 } from "./handlers/directoryHandler.js";
@@ -159,7 +158,7 @@ function createTray(): void {
 }
 
 // 최초 부팅 시 라이브러리 자동 스캔을 1회만 실행했는지 추적 (새로고침 시 재실행 방지)
-let hasRunInitialLibraryScan = false;
+let libraryRendererReady = false;
 let hasStartedSubscriptionPolling = false;
 
 function createViewerWindow(fromUrl: string) {
@@ -479,61 +478,52 @@ app.whenReady().then(async () => {
     }
   });
 
-  // 앱 시작 시 라이브러리 자동 스캔 (비동기로 실행하여 UI 로딩 차단 방지)
-  const config = configStore.store;
-  if (config.autoLoadLibrary) {
-    const libraryFolders = config.libraryFolders || [];
-
-    // 렌더러가 진행 배너 리스너를 등록한 뒤 스캔을 시작한다.
-    // 증분 스캔(②)으로 스캔이 매우 빨라 렌더러 준비 전에 끝나면 배너 이벤트를
-    // 놓치므로, renderer-ready 신호를 받은 시점부터 스캔을 돌린다.
-    ipcMain.on("renderer-ready", () => {
-      // 새로고침(Ctrl+R) 시 renderer-ready가 재전송되어도 최초 1회만 스캔하도록 가드
-      if (hasRunInitialLibraryScan) return;
-      hasRunInitialLibraryScan = true;
-
-      // 스캔을 백그라운드에서 비동기로 실행 (UI 로딩을 차단하지 않음)
-      void (async () => {
+  let isAutoScanning = false;
+  const autoScanLibraries = async () => {
+    if (isAutoScanning) return;
+    isAutoScanning = true;
+    try {
+      for (const folderPath of configStore.get("libraryFolders", [])) {
         try {
-          const completedScans: {
-            folderPath: string;
-            foundPaths: Set<string>;
-          }[] = [];
-          for (const folderPath of libraryFolders) {
-            console.log(`[Main] Auto-scanning library folder: ${folderPath}`);
-            const result = await scanDirectory(folderPath, {
-              preserveMissingSyncIds: true,
-            });
-            completedScans.push({
-              folderPath,
-              foundPaths: result.foundPaths,
-            });
+          const result = await scanDirectory(folderPath, {
+            automatic: true,
+            preserveMissingSyncIds: true,
+          });
+          if (result.unchanged || result.offline) continue;
 
-            const books = await db("Book")
-              .select("id")
-              .whereLike("path", `${folderPath}%`)
-              .and.where("cover_path", null);
-
-            const thumbnailQueue = new PQueue({
-              concurrency: Math.min(4, os.cpus().length),
-            });
-            await thumbnailQueue.addAll(
-              books.map((book) => () => handleGenerateThumbnail(book.id)),
-            );
-          }
-          for (const { folderPath, foundPaths } of completedScans) {
-            await cleanupMissingBooks(folderPath, foundPaths);
-          }
+          const books = await db("Book")
+            .select("id")
+            .whereLike("path", `${folderPath}%`)
+            .whereNull("cover_path")
+            .where("is_offline", false);
+          const thumbnailQueue = new PQueue({
+            concurrency: Math.min(4, os.cpus().length),
+          });
+          await thumbnailQueue.addAll(
+            books.map((book) => () => handleGenerateThumbnail(book.id)),
+          );
         } catch (error) {
-          console.error("[Main] Initial library scan failed:", error);
-        } finally {
-          if (!mainWindow.isDestroyed()) {
-            mainWindow.webContents.send("library-scan-completed");
-          }
+          console.error(
+            `[Main] Automatic library scan failed: ${folderPath}`,
+            error,
+          );
         }
-      })();
-    });
-  }
+      }
+    } finally {
+      isAutoScanning = false;
+    }
+  };
+
+  ipcMain.on("renderer-ready", (event) => {
+    if (event.sender !== mainWindow.webContents || libraryRendererReady) return;
+    libraryRendererReady = true;
+    if (configStore.get("autoLoadLibrary")) void autoScanLibraries();
+  });
+  mainWindow.on("focus", () => {
+    if (libraryRendererReady && configStore.get("scanLibraryOnFocus")) {
+      void autoScanLibraries();
+    }
+  });
 
   ipcMain.on("renderer-ready", () => {
     if (hasStartedSubscriptionPolling) return;

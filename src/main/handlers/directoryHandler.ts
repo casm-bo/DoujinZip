@@ -24,6 +24,7 @@ import { normalizeArtistName } from "../utils/artistName.js";
 import { filterLibraryPathRows } from "../utils/libraryPath.js";
 import { normalizeTagName } from "../utils/tagName.js";
 import { suggestFolderSeries } from "../services/seriesDetection/seriesDetector.js";
+import { fingerprintLibraryFolder } from "../services/libraryScanFingerprint.js";
 import { notifyCompanionLibraryChanged } from "../services/companion/companionSyncSignal.js";
 import {
   DesktopPresentationService,
@@ -853,6 +854,9 @@ function broadcastBooksUpdated() {
 export async function markBooksOfflineUnderPath(
   directoryPath: string,
 ): Promise<number> {
+  await db("LibraryScanHistory")
+    .where("folder", directoryPath)
+    .update({ fingerprint: null });
   const candidates = await db("Book")
     .select("id", "path")
     .where("path", "like", `${directoryPath}%`)
@@ -1028,11 +1032,33 @@ export async function forgetBooksUnderPath(directoryPath: string) {
   return books.length;
 }
 
+const activeDirectoryScans = new Map<string, Promise<unknown>>();
+
 export async function scanDirectory(
+  directoryPath: string,
+  options?: Parameters<typeof performDirectoryScan>[1],
+) {
+  const absolute = path.resolve(directoryPath);
+  const key = process.platform === "win32" ? absolute.toLowerCase() : absolute;
+  const previous = activeDirectoryScans.get(key) ?? Promise.resolve();
+  const scan = previous
+    .catch(() => {})
+    .then(() => performDirectoryScan(directoryPath, options));
+  activeDirectoryScans.set(key, scan);
+  try {
+    return await scan;
+  } finally {
+    if (activeDirectoryScans.get(key) === scan)
+      activeDirectoryScans.delete(key);
+  }
+}
+
+async function performDirectoryScan(
   directoryPath: string,
   options: {
     force?: boolean;
     newOnly?: boolean;
+    automatic?: boolean;
     preserveMissingSyncIds?: boolean;
     metadataMode?: MetadataRescanMode;
     onProgress?: (progress: LibraryScanProgress) => void;
@@ -1046,10 +1072,12 @@ export async function scanDirectory(
   bookIdsToGenerateThumbnails: number[];
   offline?: boolean; // 루트 접근 불가로 오프라인 처리됨
   offlineCount?: number; // 오프라인 처리된 책 수
+  unchanged?: boolean;
 }> {
   const {
     force = false,
     newOnly = false,
+    automatic = false,
     preserveMissingSyncIds = false,
     metadataMode = "soft",
     onProgress = broadcastScanProgress,
@@ -1139,6 +1167,28 @@ export async function scanDirectory(
       };
     }
 
+    let fingerprint = null;
+    if (automatic) {
+      fingerprint = await fingerprintLibraryFolder(
+        directoryPath,
+        MAX_SCAN_DEPTH,
+      );
+      const history = await db("LibraryScanHistory")
+        .where("folder", directoryPath)
+        .first("fingerprint");
+      if (fingerprint && history?.fingerprint === fingerprint) {
+        return {
+          added: 0,
+          updated: 0,
+          deleted: 0,
+          foundPaths: totalFoundBookPathsInScan,
+          newBookIds,
+          bookIdsToGenerateThumbnails: [],
+          unchanged: true,
+        };
+      }
+    }
+    let retryNeeded = false;
     if (!newOnly) await restoreBooksOnlineUnderPath(directoryPath);
     const globOptions = {
       cwd: directoryPath,
@@ -1149,7 +1199,7 @@ export async function scanDirectory(
     };
 
     // 새 책 찾기는 사전 집계 없이 바로 처리한다.
-    if (!newOnly) {
+    if (!newOnly && !automatic) {
       updateProgress("counting");
       console.log(`[Main] 파일 수 카운트 중...`);
       for await (const entry of fg.stream(["**/*"], globOptions)) {
@@ -1256,13 +1306,14 @@ export async function scanDirectory(
           }
         }
       } catch (fileProcessError) {
+        retryNeeded = true;
         totalFoundBookPathsInScan.add(itemPath);
         console.error(`[Main] 파일 처리 오류 ${itemPath}:`, fileProcessError);
         continue;
       }
     }
 
-    if (newOnly) totalFileCount = processedFileCount;
+    if (newOnly || automatic) totalFileCount = processedFileCount;
 
     // 남은 항목 처리 (마지막 청크)
     if (processedBooksChunk.length > 0) {
@@ -1366,9 +1417,12 @@ export async function scanDirectory(
         .insert({
           folder: directoryPath,
           last_scanned_at: new Date().toISOString(),
+          fingerprint: retryNeeded ? null : fingerprint,
         })
         .onConflict("folder")
-        .merge();
+        .merge(
+          automatic ? ["last_scanned_at", "fingerprint"] : ["last_scanned_at"],
+        );
     }
 
     // 4단계: 완료 (시리즈 감지는 라이브러리의 수동 버튼에서만 실행)
@@ -1385,6 +1439,7 @@ export async function scanDirectory(
     });
 
     if (totalAddedCount > 0 || totalUpdatedCount > 0 || totalDeletedCount > 0) {
+      if (automatic) broadcastBooksUpdated();
       notifyCompanionLibraryChanged();
     }
     return {

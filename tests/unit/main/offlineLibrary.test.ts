@@ -510,6 +510,37 @@ describe("오프라인 라이브러리 보존", () => {
       }
     });
 
+    it("skips unchanged automatic scans and finds a new chapter below the library root", async () => {
+      const gallery = path.join(tmpDir, "webtoon", "gallery 1");
+      await fs.mkdir(gallery, { recursive: true });
+      const firstChapter = path.join(gallery, "chapter 1.cbz");
+      await writeTestArchive(firstChapter);
+      const options = { automatic: true, preserveMissingSyncIds: true };
+      const [first, duplicate] = await Promise.all([
+        scanDirectory(tmpDir, options),
+        scanDirectory(tmpDir, options),
+      ]);
+      expect(first.added).toBe(1);
+      expect(duplicate.unchanged).toBe(true);
+      const history = await db("LibraryScanHistory")
+        .where("folder", tmpDir)
+        .first();
+
+      const chapter13 = path.join(gallery, "chapter 13.cbz");
+      await writeTestArchive(chapter13);
+      expect((await scanDirectory(tmpDir, options)).added).toBe(1);
+      expect(await db("Book").where("path", chapter13).first()).toBeDefined();
+
+      await writeTestArchive(firstChapter, "제목: Replaced first chapter");
+      expect((await scanDirectory(tmpDir, options)).updated).toBe(1);
+      expect(
+        await db("LibraryScanHistory").where("folder", tmpDir).first(),
+      ).not.toMatchObject({
+        fingerprint: history.fingerprint,
+      });
+      expect((await scanDirectory(tmpDir, options)).unchanged).toBe(true);
+    });
+
     it("imports new archives and image folders without refreshing registered paths", async () => {
       const existingPath = path.join(tmpDir, "existing.cbz");
       const missingPath = path.join(tmpDir, "missing.cbz");

@@ -56,6 +56,7 @@ export interface Config {
   colorTheme?: string; // 모든 tweakcn 테마 지원
   galleryBorders?: GalleryBorders;
   autoLoadLibrary?: boolean;
+  scanLibraryOnFocus?: boolean;
   libraryFolders?: string[];
   archivedLibraryFolders?: { path: string; removedAt: string }[];
   viewerReadingDirection?: "ltr" | "rtl" | "webtoon";
@@ -104,6 +105,7 @@ const defaults: Config = {
   colorTheme: "android-default",
   galleryBorders: DEFAULT_GALLERY_BORDERS,
   autoLoadLibrary: true,
+  scanLibraryOnFocus: false,
   libraryFolders: [],
   archivedLibraryFolders: [],
   viewerReadingDirection: "rtl",

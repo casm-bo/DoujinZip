@@ -33,6 +33,7 @@ const saveConfig = async (key: string, value: unknown) => {
 
 // 일반 설정 상태
 const autoLoadLibrary = ref(true);
+const scanLibraryOnFocus = ref(false);
 
 // 화면 회전 설정 상태
 const uiStore = useUiStore();
@@ -41,6 +42,7 @@ const screenRotation = ref<0 | 90 | 180 | 270>(0);
 onMounted(async () => {
   const config = await ipcRenderer.invoke("get-config");
   autoLoadLibrary.value = config.autoLoadLibrary !== false;
+  scanLibraryOnFocus.value = config.scanLibraryOnFocus === true;
   screenRotation.value = (config.screenRotation as 0 | 90 | 180 | 270) || 0;
 });
 
@@ -70,13 +72,25 @@ const onScreenRotationChange = async (value: AcceptableValue) => {
         <SettingItem
           label-for="auto-load-library"
           title="시작 시 라이브러리 자동 스캔"
-          subtitle="앱 시작 시 라이브러리 폴더를 자동으로 스캔합니다."
+          subtitle="앱 시작 시 하위 폴더까지 변경 여부를 확인하고 변경된 라이브러리를 스캔합니다."
         >
           <Switch
             id="auto-load-library"
             :model-value="autoLoadLibrary"
             class="justify-self-end"
             @update:model-value="onAutoLoadChange"
+          />
+        </SettingItem>
+        <SettingItem
+          label-for="scan-library-on-focus"
+          title="포커스 시 라이브러리 자동 스캔"
+          subtitle="다른 창에서 돌아올 때 하위 폴더까지 변경 여부를 확인합니다."
+        >
+          <Switch
+            id="scan-library-on-focus"
+            v-model="scanLibraryOnFocus"
+            class="justify-self-end"
+            @update:model-value="saveConfig('scanLibraryOnFocus', $event)"
           />
         </SettingItem>
         <SettingItem
@@ -102,6 +116,5 @@ const onScreenRotationChange = async (value: AcceptableValue) => {
         </SettingItem>
       </CardContent>
     </Card>
-
   </div>
 </template>
