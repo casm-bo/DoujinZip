@@ -637,13 +637,14 @@ export interface IpcChannels {
     response: { success: boolean; errors: number };
   };
   "rescan-library-folder": {
-    request: { folderPath: string; newOnly: boolean };
+    request: { folderPath: string; newOnly: boolean; fastScan?: boolean };
     response: {
       success: boolean;
       added?: number;
       updated?: number;
       deleted?: number;
       seriesSuggestions?: FolderSeriesSuggestion[];
+      usedFastScan?: boolean;
       offline?: boolean; // 폴더 접근 불가로 오프라인 처리됨
       offlineCount?: number; // 오프라인 처리된 책 수
       error?: string;

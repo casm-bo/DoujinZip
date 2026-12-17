@@ -15,6 +15,7 @@ import os from "os";
 import path from "path";
 import archiver from "archiver";
 import fg from "fast-glob";
+import { getLibraryScanSnapshot } from "../../../src/main/services/libraryScanJournal.js";
 import {
   cleanupMissingBooks,
   forgetBooksUnderPath,
@@ -34,6 +35,10 @@ vi.mock("electron", () => ({
   dialog: { showOpenDialog: vi.fn() },
   shell: {},
   BrowserWindow: { getAllWindows: vi.fn(() => []) },
+}));
+
+vi.mock("../../../src/main/services/libraryScanJournal.js", () => ({
+  getLibraryScanSnapshot: vi.fn(),
 }));
 
 import { BrowserWindow } from "electron";
@@ -554,6 +559,47 @@ describe("오프라인 라이브러리 보존", () => {
       expect(secondBook.series_collection_id).toBeNull();
       expect(await handleRescanLibraryFolder(tmpDir, true)).toMatchObject({
         added: 0,
+      });
+    });
+
+    it("uses the journal paths without running a full scan or restoring missing books", async () => {
+      const unchanged = path.join(tmpDir, "unchanged.cbz");
+      const added = path.join(tmpDir, "added [1].zip");
+      const missing = path.join(tmpDir, "missing.cbz");
+      await writeTestArchive(unchanged);
+      await writeTestArchive(added);
+      await seedBook(db, { path: missing, is_offline: true });
+      const save = vi.fn();
+      const read = vi.mocked(getLibraryScanSnapshot);
+      read.mockResolvedValueOnce({ changedPaths: [added], save });
+      const result = await handleRescanLibraryFolder(tmpDir, false, true);
+
+      expect(read).toHaveBeenCalledWith(tmpDir, false);
+      expect(result).toMatchObject({
+        success: true,
+        usedFastScan: true,
+        added: 1,
+        deleted: 0,
+      });
+      expect(await db("Book").where("path", added).first()).toBeDefined();
+      expect(await db("Book").where("path", unchanged).first()).toBeUndefined();
+      expect(await db("Book").where("path", missing).first()).toMatchObject({
+        is_offline: 1,
+      });
+      expect(save).toHaveBeenCalledWith(true);
+
+      read.mockResolvedValueOnce({ changedPaths: null, save });
+      expect(
+        await handleRescanLibraryFolder(tmpDir, false, true),
+      ).toMatchObject({
+        success: true,
+        usedFastScan: false,
+        added: 1,
+        deleted: 0,
+      });
+      expect(await db("Book").where("path", unchanged).first()).toBeDefined();
+      expect(await db("Book").where("path", missing).first()).toMatchObject({
+        is_offline: 1,
       });
     });
 
