@@ -36,7 +36,24 @@ const { data, status } = useQuery<DuplicateGroup[]>({
   queryFn: getDuplicateGroups,
 });
 
-const groups = computed(() => data.value ?? []);
+const categories = [
+  { type: "title", label: "제목 일치" },
+  { type: "missing_id", label: "ID 없음" },
+  { type: "hitomi_id", label: "ID 일치" },
+] as const;
+const activeCategory = ref<DuplicateGroup["matchType"] | null>(null);
+const category = computed(() => activeCategory.value ?? "title");
+watch(
+  data,
+  (loadedGroups) => {
+    if (loadedGroups)
+      activeCategory.value ??= loadedGroups[0]?.matchType ?? "title";
+  },
+  { immediate: true },
+);
+const groups = computed(() =>
+  (data.value ?? []).filter((group) => group.matchType === category.value),
+);
 
 // 선택된 책 ID 집합 (반응성 보장을 위해 토글 시 new Set으로 교체)
 const selectedIds = ref<Set<number>>(new Set());
@@ -60,7 +77,16 @@ const allSelected = computed(
 );
 watch(groups, () => {
   selectionAnchor.value = null;
+  const available = new Set(selectableBookIds.value);
+  selectedIds.value = new Set(
+    [...selectedIds.value].filter((id) => available.has(id)),
+  );
 });
+const selectCategory = (type: DuplicateGroup["matchType"]) => {
+  if (isBusy.value || type === category.value) return;
+  selectedIds.value = new Set();
+  activeCategory.value = type;
+};
 const toggleAll = () => {
   if (isBusy.value) return;
   selectedIds.value = allSelected.value
@@ -73,17 +99,25 @@ const toggleAll = () => {
 const isDeleting = ref(false);
 const isReviewing = ref(false);
 const isBusy = computed(() => isDeleting.value || isReviewing.value);
-const canDismissSelection = computed(() => {
-  const missingIds = new Set(
-    groups.value
-      .filter((group) => group.matchType === "missing_id")
-      .flatMap((group) => group.books.map((book) => book.id)),
-  );
-  return (
-    selectedIds.value.size > 0 &&
-    [...selectedIds.value].every((id) => missingIds.has(id))
-  );
-});
+const titleReviews = computed(() =>
+  category.value === "title"
+    ? groups.value
+        .map((group) => ({
+          title: group.key,
+          bookIds: group.books
+            .filter(
+              (book) => !book.is_offline && selectedIds.value.has(book.id),
+            )
+            .map((book) => book.id),
+        }))
+        .filter(({ bookIds }) => bookIds.length >= 2)
+    : [],
+);
+const canDismissSelection = computed(() =>
+  category.value === "missing_id"
+    ? selectedIds.value.size > 0
+    : titleReviews.value.length > 0,
+);
 
 // 확인 다이얼로그 상태
 const isTrashDialogOpen = ref(false);
@@ -192,26 +226,33 @@ const performDelete = async (permanent: boolean) => {
 const confirmTrash = () => performDelete(false);
 const confirmPermanent = () => performDelete(true);
 
-const selectedTitleIds = (group: DuplicateGroup) =>
-  group.books
-    .filter((book) => !book.is_offline && isSelected(book.id))
-    .map((book) => book.id);
-
-const dismissSelection = async (group?: DuplicateGroup) => {
-  if (isBusy.value) return;
-  const bookIds = group ? selectedTitleIds(group) : [...selectedIds.value];
-  if (group ? bookIds.length < 2 : !canDismissSelection.value) return;
+const dismissSelection = async () => {
+  if (isBusy.value || !canDismissSelection.value) return;
   isReviewing.value = true;
   try {
-    if (group) {
-      await dismissTitleDuplicates(group.key, bookIds);
-      toast.success("선택한 책을 서로 중복 아님으로 처리했습니다.");
-    } else {
-      const count = await dismissMissingIdBooks(bookIds);
-      toast.success(`${count}개를 중복 아님으로 처리했습니다.`);
-    }
     const remainingIds = new Set(selectedIds.value);
-    for (const id of bookIds) remainingIds.delete(id);
+    if (category.value === "missing_id") {
+      const count = await dismissMissingIdBooks([...remainingIds]);
+      toast.success(`${count}개를 중복 아님으로 처리했습니다.`);
+      remainingIds.clear();
+    } else {
+      const reviews = titleReviews.value;
+      const results = await Promise.allSettled(
+        reviews.map(({ title, bookIds }) =>
+          dismissTitleDuplicates(title, bookIds),
+        ),
+      );
+      let saved = 0;
+      for (const [index, result] of results.entries()) {
+        if (result.status === "rejected") continue;
+        saved++;
+        for (const id of reviews[index].bookIds) remainingIds.delete(id);
+      }
+      const failed = reviews.length - saved;
+      if (failed)
+        toast.warning(`제목 묶음 ${saved}개 처리, ${failed}개 저장 실패`);
+      else toast.success(`제목 묶음 ${saved}개를 중복 아님으로 처리했습니다.`);
+    }
     selectedIds.value = remainingIds;
     await queryClient.invalidateQueries({ queryKey: ["duplicateGroups"] });
   } catch (error) {
@@ -227,6 +268,19 @@ const dismissSelection = async (group?: DuplicateGroup) => {
 <template>
   <div class="flex min-h-full min-w-0 flex-col gap-4">
     <PageHeader icon="solar:copy-linear" title="중복·ID 검토" />
+
+    <div class="flex flex-wrap gap-2" role="group" aria-label="검토 유형">
+      <Button
+        v-for="{ type, label } in categories"
+        :key="type"
+        :variant="category === type ? 'default' : 'outline'"
+        :aria-pressed="category === type"
+        :disabled="isBusy"
+        @click="selectCategory(type)"
+      >
+        {{ label }}
+      </Button>
+    </div>
 
     <div class="flex flex-wrap items-center justify-between gap-3">
       <p class="text-muted-foreground text-sm">
@@ -263,7 +317,7 @@ const dismissSelection = async (group?: DuplicateGroup) => {
           icon="solar:check-circle-bold-duotone"
           class="h-16 w-16 opacity-50"
         />
-        <p>중복 후보와 ID 없음 검토 항목이 없습니다.</p>
+        <p>이 유형에 검토할 항목이 없습니다.</p>
       </div>
 
       <!-- 중복 그룹 목록 -->
@@ -283,15 +337,6 @@ const dismissSelection = async (group?: DuplicateGroup) => {
             <span class="text-muted-foreground text-sm">
               {{ group.books.length }}개의 책
             </span>
-            <Button
-              v-if="group.matchType === 'title'"
-              variant="outline"
-              size="sm"
-              :disabled="isBusy || selectedTitleIds(group).length < 2"
-              @click="dismissSelection(group)"
-            >
-              선택한 책은 서로 중복 아님
-            </Button>
             <span
               v-if="isGroupFullySelected(group)"
               class="text-destructive ml-auto flex items-center gap-1 text-sm font-medium whitespace-nowrap"
@@ -412,7 +457,7 @@ const dismissSelection = async (group?: DuplicateGroup) => {
         <Button
           variant="outline"
           :disabled="!canDismissSelection || isBusy"
-          @click="dismissSelection()"
+          @click="dismissSelection"
         >
           중복 아님
         </Button>

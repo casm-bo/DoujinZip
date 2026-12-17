@@ -194,7 +194,7 @@ const testGroup = (
 
 it("dismisses the selected books in one matching title group", async () => {
   await mount("title", [testGroup("a", [1, 2, 3])]);
-  const dismiss = button("선택한 책은 서로 중복 아님");
+  const dismiss = button("중복 아님");
   expect(dismiss.disabled).toBe(true);
   host.querySelector<HTMLElement>('[data-book-id="1"]')!.click();
   host.querySelector<HTMLElement>('[data-book-id="2"]')!.click();
@@ -209,6 +209,44 @@ it("dismisses the selected books in one matching title group", async () => {
   expect(api.dismissMissingIdBooks).not.toHaveBeenCalled();
   expect(api.deleteDuplicateBooks).not.toHaveBeenCalled();
   expect(host.textContent).toContain("0개 선택됨");
+});
+
+it("limits select all and bulk review to the active category", async () => {
+  const missingGroup = {
+    ...testGroup("missing_id", [1, 5]),
+    matchType: "missing_id",
+  } as const;
+  await mount("title", [
+    testGroup("a", [1, 2]),
+    testGroup("b", [3, 4]),
+    missingGroup,
+  ]);
+  button("전체 선택").click();
+  await flush();
+  expect(host.textContent).toContain("4개 선택됨");
+  button("ID 없음").click();
+  await flush();
+  expect(host.textContent).toContain("0개 선택됨");
+  expect(host.querySelector('[data-book-id="2"]')).toBeNull();
+  button("전체 선택").click();
+  await flush();
+  api.dismissMissingIdBooks.mockResolvedValue(2);
+  button("중복 아님").click();
+  await flush();
+  expect(api.dismissMissingIdBooks).toHaveBeenCalledExactlyOnceWith([1, 5]);
+  expect(api.dismissTitleDuplicates).not.toHaveBeenCalled();
+
+  button("제목 일치").click();
+  await flush();
+  button("전체 선택").click();
+  await flush();
+  button("중복 아님").click();
+  await flush();
+  expect(api.dismissTitleDuplicates.mock.calls).toEqual([
+    ["a", [1, 2]],
+    ["b", [3, 4]],
+  ]);
+  expect(api.deleteDuplicateBooks).not.toHaveBeenCalled();
 });
 
 it("selects a Ctrl+Shift range across groups and excludes offline rows", async () => {
