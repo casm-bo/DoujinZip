@@ -31,6 +31,8 @@ import { usePermanentDelete } from "@/composable/usePermanentDelete";
 import { useTagDisplay } from "@/composable/useTagDisplay";
 import type { Book } from "../../../types/ipc";
 
+import DeleteSeriesDialog from "./DeleteSeriesDialog.vue";
+
 const props = defineProps<{
   book: Book;
   queryKey: readonly unknown[];
@@ -218,6 +220,7 @@ const openWithExternalViewer = async () => {
 };
 
 const isDeleteDialogOpen = ref(false);
+const seriesToDelete = ref<number[]>([]);
 const { permanentDelete } = usePermanentDelete();
 
 const queryClient = useQueryClient();
@@ -244,22 +247,17 @@ const handleRescanMetadata = async () => {
   }
 };
 
-const handleDeleteBook = async () => {
-  isDeleteDialogOpen.value = true;
+const handleDeleteBook = () => {
+  if (props.book.series_collection_id)
+    seriesToDelete.value = [props.book.series_collection_id];
+  else isDeleteDialogOpen.value = true;
 };
 
 const confirmDeleteBook = async () => {
   try {
-    const deletedCount = await api.deleteBookOrSeries(props.book, {
-      permanent: permanentDelete.value,
-    });
+    await api.deleteBook(props.book.id, { permanent: permanentDelete.value });
     emit("deleted", props.book.id);
-    toast.success(
-      props.book.series_collection_id ? "시리즈 삭제 완료" : "책 삭제 완료",
-      {
-        description: `${deletedCount}권이 삭제되었습니다.`,
-      },
-    );
+    toast.success("책 삭제 완료");
     queryClient.invalidateQueries({ queryKey: ["books"] }); // Invalidate the query
   } catch (error) {
     console.error("책 삭제 실패:", error);
@@ -523,28 +521,27 @@ const { borderStyle } = useGalleryBorders();
       </ContextMenuItem>
     </ContextMenuContent>
   </ContextMenu>
+  <DeleteSeriesDialog
+    v-if="seriesToDelete.length"
+    v-model="seriesToDelete"
+    @completed="
+      (failed) => {
+        if (!failed.length) emit('deleted', book.id);
+      }
+    "
+  />
   <AlertDialog
     :open="isDeleteDialogOpen"
     @update:open="isDeleteDialogOpen = $event"
   >
     <AlertDialogContent>
       <AlertDialogHeader>
-        <AlertDialogTitle>
-          {{
-            book.series_collection_id
-              ? "시리즈를 삭제하시겠습니까?"
-              : "책을 삭제하시겠습니까?"
-          }}
-        </AlertDialogTitle>
+        <AlertDialogTitle>책을 삭제하시겠습니까?</AlertDialogTitle>
         <AlertDialogDescription>
           {{
             permanentDelete
-              ? book.series_collection_id
-                ? "시리즈의 모든 에피소드 정보와 파일이 영구적으로 삭제됩니다."
-                : "데이터베이스의 책 정보와 파일이 영구적으로 삭제됩니다."
-              : book.series_collection_id
-                ? "시리즈의 모든 에피소드 정보가 삭제되고, 파일은 휴지통으로 이동합니다."
-                : "데이터베이스에서 책 정보가 삭제되고, 파일은 휴지통으로 이동합니다."
+              ? "데이터베이스의 책 정보와 파일이 영구적으로 삭제됩니다."
+              : "데이터베이스에서 책 정보가 삭제되고, 파일은 휴지통으로 이동합니다."
           }}
         </AlertDialogDescription>
       </AlertDialogHeader>

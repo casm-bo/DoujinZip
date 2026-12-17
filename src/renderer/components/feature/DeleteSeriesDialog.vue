@@ -59,7 +59,6 @@ async function remove(permanent?: boolean) {
         firstError ||= (error as Error).message;
       }
     }
-    targets.value = failed;
     if (!failed.length) includeGalleries.value = false;
     await Promise.all([
       client.invalidateQueries({ queryKey: ["books"] }),
@@ -77,6 +76,7 @@ async function remove(permanent?: boolean) {
           : "시리즈와 갤러리를 삭제했습니다.",
       );
     emit("completed", failed);
+    targets.value = failed;
   } finally {
     busy.value = false;
   }
