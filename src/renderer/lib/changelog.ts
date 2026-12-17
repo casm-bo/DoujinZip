@@ -27,6 +27,18 @@ type HistoricalChange = Omit<Change, "type"> & {
 
 const changelogHistory: { version: string; changes: HistoricalChange[] }[] = [
   {
+    version: "2.10.1",
+    changes: [
+      {
+        type: "fix",
+        title: "🐞 버그 수정",
+        items: [
+          "개발 서버와 Windows 빌드 도구, 파일 처리에 사용하는 라이브러리의 보안 취약점을 수정했습니다.",
+        ],
+      },
+    ],
+  },
+  {
     version: "2.10.0",
     changes: [
       {
