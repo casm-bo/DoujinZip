@@ -376,6 +376,7 @@ vi.mock("../../../src/main/db/index.js", () => ({
 
 import {
   handleGetBooks,
+  handleGetLibraryFolderStats,
   handleGetBook,
   handleCheckBooksExistByHitomiIds,
   handleGetNextBook,
@@ -407,6 +408,28 @@ describe("handleGetBooks - 통합 테스트", () => {
 
   beforeEach(async () => {
     await truncateAll(db);
+  });
+
+  it("reports the stored scan completion time independently of book dates", async () => {
+    const folder = "/library/scan-history";
+    await seedBook(db, {
+      path: `${folder}/book.cbz`,
+      added_at: "2026-12-17 08:00:00",
+    });
+    expect(await handleGetLibraryFolderStats(folder)).toEqual({
+      success: true,
+      data: { bookCount: 1, lastScanned: null },
+    });
+
+    const lastScanned = "2026-12-17T09:00:00.000Z";
+    await db("LibraryScanHistory").insert({
+      folder,
+      last_scanned_at: lastScanned,
+    });
+    expect(await handleGetLibraryFolderStats(folder)).toEqual({
+      success: true,
+      data: { bookCount: 1, lastScanned },
+    });
   });
 
   it("여러 Hitomi ID의 보유 책을 한 번에 조회한다", async () => {

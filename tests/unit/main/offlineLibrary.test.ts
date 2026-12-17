@@ -481,6 +481,40 @@ describe("오프라인 라이브러리 보존", () => {
       await fs.rm(tmpDir, { recursive: true, force: true });
     });
 
+    it("records scan completion for an empty library and a no-op refresh", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const first = "2026-12-17T08:00:00.000Z";
+        vi.setSystemTime(new Date(first));
+        await scanDirectory(tmpDir);
+        expect(
+          await db("LibraryScanHistory").where("folder", tmpDir).first(),
+        ).toMatchObject({
+          last_scanned_at: first,
+        });
+
+        const latest = "2026-12-17T09:00:00.000Z";
+        vi.setSystemTime(new Date(latest));
+        expect(await handleRescanLibraryFolder(tmpDir, true)).toMatchObject({
+          success: true,
+          added: 0,
+        });
+        expect(
+          await db("LibraryScanHistory").where("folder", tmpDir).first(),
+        ).toMatchObject({
+          last_scanned_at: latest,
+        });
+
+        const missing = path.join(tmpDir, "missing");
+        expect(await scanDirectory(missing)).toMatchObject({ offline: true });
+        expect(
+          await db("LibraryScanHistory").where("folder", missing).first(),
+        ).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("imports new archives and image folders without refreshing registered paths", async () => {
       const existingPath = path.join(tmpDir, "existing.cbz");
       const missingPath = path.join(tmpDir, "missing.cbz");

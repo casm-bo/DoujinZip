@@ -33,9 +33,10 @@ import { Switch } from "@/components/ui/switch";
 import LibraryScanProgress from "@/components/feature/LibraryScanProgress.vue";
 import SettingItem from "@/components/feature/settings/SettingItem.vue";
 import { Icon } from "@iconify/vue";
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import { createSeriesCollection, ipcRenderer } from "@/api";
+import { useLibraryScanStore } from "@/store/libraryScanStore";
 import { useQueryClient } from "@tanstack/vue-query";
 import type {
   FolderSeriesSuggestion,
@@ -55,6 +56,7 @@ interface ArchivedLibraryFolder {
 }
 
 const queryClient = useQueryClient();
+const scanStore = useLibraryScanStore();
 const isRegeneratingThumbnails = ref(false);
 const saveConfig = async (key: string, value: unknown) => {
   const result = await ipcRenderer.invoke("set-config", { key, value });
@@ -143,6 +145,13 @@ const loadLibraryFolders = async () => {
     }),
   );
 };
+
+watch(
+  () => scanStore.completionId,
+  () => {
+    if (!isScanningFolder.value) void loadLibraryFolders();
+  },
+);
 
 // 라이브러리 폴더 추가
 const addLibraryFolder = async () => {
@@ -452,7 +461,7 @@ const generateMissingInfoFiles = async () => {
                 {{
                   folder.lastScanned
                     ? new Date(folder.lastScanned).toLocaleString()
-                    : "N/A"
+                    : "기록 없음"
                 }}
               </p>
             </div>

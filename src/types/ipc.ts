@@ -344,7 +344,7 @@ export interface IpcChannels {
     request: string; // folderPath
     response: {
       success: boolean;
-      data?: { bookCount: number; lastScanned: string };
+      data?: { bookCount: number; lastScanned: string | null };
       error?: unknown;
     };
   };

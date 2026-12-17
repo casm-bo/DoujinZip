@@ -933,13 +933,23 @@ export const handleGetBookCurrentPage = async (bookId: number) => {
 
 export const handleGetLibraryFolderStats = async (folderPath: string) => {
   try {
-    const result = await db("Book")
-      .where("path", "like", `${folderPath}%`)
-      .count("* as bookCount")
-      .max("added_at as lastScanned")
-      .first();
-
-    return { success: true, data: result };
+    const [books, scan] = await Promise.all([
+      db("Book")
+        .where("path", "like", `${folderPath}%`)
+        .count("* as bookCount")
+        .first(),
+      db("LibraryScanHistory")
+        .select("last_scanned_at")
+        .where("folder", folderPath)
+        .first(),
+    ]);
+    return {
+      success: true,
+      data: {
+        bookCount: Number(books?.bookCount ?? 0),
+        lastScanned: scan?.last_scanned_at ?? null,
+      },
+    };
   } catch (error) {
     console.error(`Failed to get stats for folder ${folderPath}:`, error);
     return { success: false, error };

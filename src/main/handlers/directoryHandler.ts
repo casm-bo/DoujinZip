@@ -1019,6 +1019,7 @@ export async function forgetBooksUnderPath(directoryPath: string) {
       .where("path", "like", `${directoryPath}%`);
     books = filterLibraryPathRows(candidates, directoryPath);
     await deleteBookRecords(trx, books);
+    await trx("LibraryScanHistory").where("folder", directoryPath).delete();
   });
   await removeThumbnailFiles(books);
   if (books.length > 0) {
@@ -1384,6 +1385,16 @@ export async function scanDirectory(
       // 남은 썸네일 업데이트
       await flushThumbnailChunk();
       console.log(`[Main] 스캔 후 썸네일 생성 및 업데이트 완료.`);
+    }
+
+    if (!cleanupResult.offline) {
+      await db("LibraryScanHistory")
+        .insert({
+          folder: directoryPath,
+          last_scanned_at: new Date().toISOString(),
+        })
+        .onConflict("folder")
+        .merge();
     }
 
     // 4단계: 완료 (시리즈 감지는 라이브러리의 수동 버튼에서만 실행)
