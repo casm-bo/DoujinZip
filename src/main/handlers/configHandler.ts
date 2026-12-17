@@ -57,7 +57,6 @@ export interface Config {
   galleryBorders?: GalleryBorders;
   autoLoadLibrary?: boolean;
   libraryFolders?: string[];
-  fastLibraryScan?: boolean;
   archivedLibraryFolders?: { path: string; removedAt: string }[];
   viewerReadingDirection?: "ltr" | "rtl" | "webtoon";
   viewerDoublePageView?: boolean;
@@ -106,7 +105,6 @@ const defaults: Config = {
   galleryBorders: DEFAULT_GALLERY_BORDERS,
   autoLoadLibrary: true,
   libraryFolders: [],
-  fastLibraryScan: false,
   archivedLibraryFolders: [],
   viewerReadingDirection: "rtl",
   viewerDoublePageView: true,

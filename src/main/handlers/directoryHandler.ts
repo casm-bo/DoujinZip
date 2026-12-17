@@ -24,7 +24,6 @@ import { normalizeArtistName } from "../utils/artistName.js";
 import { filterLibraryPathRows } from "../utils/libraryPath.js";
 import { normalizeTagName } from "../utils/tagName.js";
 import { suggestFolderSeries } from "../services/seriesDetection/seriesDetector.js";
-import { getLibraryScanSnapshot } from "../services/libraryScanJournal.js";
 import { notifyCompanionLibraryChanged } from "../services/companion/companionSyncSignal.js";
 import {
   DesktopPresentationService,
@@ -1034,7 +1033,6 @@ export async function scanDirectory(
   options: {
     force?: boolean;
     newOnly?: boolean;
-    fastScan?: boolean;
     preserveMissingSyncIds?: boolean;
     metadataMode?: MetadataRescanMode;
     onProgress?: (progress: LibraryScanProgress) => void;
@@ -1046,14 +1044,12 @@ export async function scanDirectory(
   foundPaths: Set<string>;
   newBookIds: number[];
   bookIdsToGenerateThumbnails: number[];
-  usedFastScan?: boolean;
   offline?: boolean; // 루트 접근 불가로 오프라인 처리됨
   offlineCount?: number; // 오프라인 처리된 책 수
 }> {
   const {
     force = false,
     newOnly = false,
-    fastScan = false,
     preserveMissingSyncIds = false,
     metadataMode = "soft",
     onProgress = broadcastScanProgress,
@@ -1143,15 +1139,7 @@ export async function scanDirectory(
       };
     }
 
-    const snapshot = fastScan
-      ? await getLibraryScanSnapshot(directoryPath, newOnly)
-      : null;
-    const changedPaths = snapshot?.changedPaths ?? null;
-    const usedFastScan = changedPaths !== null;
-    // 전체 목록을 다시 확인할 때만 기존 오프라인 항목을 일괄 복귀시킨다.
-    if (!newOnly && !usedFastScan)
-      await restoreBooksOnlineUnderPath(directoryPath);
-    let canSaveCheckpoint = true;
+    if (!newOnly) await restoreBooksOnlineUnderPath(directoryPath);
     const globOptions = {
       cwd: directoryPath,
       absolute: true,
@@ -1161,7 +1149,7 @@ export async function scanDirectory(
     };
 
     // 새 책 찾기는 사전 집계 없이 바로 처리한다.
-    if (!newOnly && !usedFastScan) {
+    if (!newOnly) {
       updateProgress("counting");
       console.log(`[Main] 파일 수 카운트 중...`);
       for await (const entry of fg.stream(["**/*"], globOptions)) {
@@ -1174,10 +1162,7 @@ export async function scanDirectory(
     }
     updateProgress("scanning");
 
-    const patterns = changedPaths?.map((itemPath) =>
-      fg.convertPathToPattern(itemPath),
-    ) ?? ["**/*"];
-    const stream = patterns.length ? fg.stream(patterns, globOptions) : [];
+    const stream = fg.stream(["**/*"], globOptions);
 
     // 청크 단위로 처리하기 위한 버퍼
     const processedBooksChunk: ProcessedBook[] = [];
@@ -1185,15 +1170,6 @@ export async function scanDirectory(
     for await (const entry of stream) {
       const entryObj = entry as unknown as fg.Entry;
       const itemPath = entryObj.path.replaceAll("/", "\\");
-      if (snapshot && !usedFastScan && canSaveCheckpoint) {
-        try {
-          const stat = await fs.lstat(itemPath);
-          if (stat.isSymbolicLink() || (stat.isFile() && stat.nlink > 1))
-            canSaveCheckpoint = false;
-        } catch {
-          canSaveCheckpoint = false;
-        }
-      }
       if (newOnly && zipCache.has(itemPath)) continue;
 
       if (itemPath.length >= MAX_PATH_LENGTH) {
@@ -1280,14 +1256,13 @@ export async function scanDirectory(
           }
         }
       } catch (fileProcessError) {
-        canSaveCheckpoint = false;
         totalFoundBookPathsInScan.add(itemPath);
         console.error(`[Main] 파일 처리 오류 ${itemPath}:`, fileProcessError);
         continue;
       }
     }
 
-    if (newOnly || usedFastScan) totalFileCount = processedFileCount;
+    if (newOnly) totalFileCount = processedFileCount;
 
     // 남은 항목 처리 (마지막 청크)
     if (processedBooksChunk.length > 0) {
@@ -1308,14 +1283,13 @@ export async function scanDirectory(
     }
 
     // 삭제 처리 (삭제 직전 루트 접근 재확인 포함)
-    const cleanupResult =
-      newOnly || usedFastScan
-        ? { deleted: 0, offline: false }
-        : await cleanupMissingBooks(
-            directoryPath,
-            totalFoundBookPathsInScan,
-            preserveMissingSyncIds,
-          );
+    const cleanupResult = newOnly
+      ? { deleted: 0, offline: false }
+      : await cleanupMissingBooks(
+          directoryPath,
+          totalFoundBookPathsInScan,
+          preserveMissingSyncIds,
+        );
     totalDeletedCount = cleanupResult.deleted;
 
     // 3단계: 썸네일 생성
@@ -1413,20 +1387,12 @@ export async function scanDirectory(
     if (totalAddedCount > 0 || totalUpdatedCount > 0 || totalDeletedCount > 0) {
       notifyCompanionLibraryChanged();
     }
-    if (snapshot) {
-      try {
-        await snapshot.save(canSaveCheckpoint && !cleanupResult.offline);
-      } catch (error) {
-        console.error("[Main] NTFS 변경 기록 위치 저장 실패:", error);
-      }
-    }
     return {
       added: totalAddedCount,
       updated: totalUpdatedCount,
       deleted: totalDeletedCount,
       foundPaths: totalFoundBookPathsInScan,
       newBookIds,
-      usedFastScan,
       bookIdsToGenerateThumbnails: allBookIdsToGenerateThumbnails,
       offline: cleanupResult.offline,
     };
@@ -1510,14 +1476,12 @@ export async function scanFile(
 export const handleRescanLibraryFolder = async (
   folderPath: string,
   newOnly = false,
-  fastScan = false,
 ) => {
   try {
-    const { added, updated, deleted, offline, newBookIds, usedFastScan } =
+    const { added, updated, deleted, offline, newBookIds } =
       await scanDirectory(folderPath, {
         force: !newOnly,
         newOnly,
-        fastScan,
         preserveMissingSyncIds: true,
       });
 
@@ -1581,7 +1545,6 @@ export const handleRescanLibraryFolder = async (
         deleted,
         offline: false,
         seriesSuggestions,
-        usedFastScan,
       };
     }
 
@@ -1605,7 +1568,6 @@ export const handleRescanLibraryFolder = async (
       updated,
       deleted,
       offline: false,
-      usedFastScan,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -1668,10 +1630,8 @@ export const handleRescanBookMetadata = async (bookId: number) => {
 export function registerDirectoryHandlers() {
   ipcMain.handle("select-folder", (_event) => handleSelectFolder());
   ipcMain.handle("refresh-library-content", () => refreshLibraryContent());
-  ipcMain.handle(
-    "rescan-library-folder",
-    (_event, { folderPath, newOnly, fastScan }) =>
-      handleRescanLibraryFolder(folderPath, newOnly, fastScan),
+  ipcMain.handle("rescan-library-folder", (_event, { folderPath, newOnly }) =>
+    handleRescanLibraryFolder(folderPath, newOnly),
   );
   ipcMain.handle("rescan-book-metadata", (_event, bookId: number) =>
     handleRescanBookMetadata(bookId),

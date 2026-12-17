@@ -69,7 +69,6 @@ const showRescanModeDialog = ref(false);
 const showHardRescanWarning = ref(false);
 const isRescanningMetadata = ref(false);
 const isScanningFolder = ref(false);
-const fastLibraryScan = ref(false);
 const seriesSuggestions = ref<FolderSeriesSuggestion[]>([]);
 
 // info.txt 생성 상태
@@ -97,7 +96,6 @@ onMounted(async () => {
   const config = await ipcRenderer.invoke("get-config");
   prioritizeKoreanTitles.value = config.prioritizeKoreanTitles === true;
   hideLibraryTags.value = config.hideLibraryTags === true;
-  fastLibraryScan.value = config.fastLibraryScan === true;
   await loadLibraryFolders();
 
   stopInfoGenerationProgress = ipcRenderer.on(
@@ -232,7 +230,6 @@ const rescanLibraryFolder = async (folderPath: string, newOnly: boolean) => {
     const result = await ipcRenderer.invoke("rescan-library-folder", {
       folderPath,
       newOnly,
-      fastScan: fastLibraryScan.value,
     });
     if (result.success && result.offline) {
       toast.warning("폴더에 접근할 수 없습니다.", {
@@ -247,13 +244,6 @@ const rescanLibraryFolder = async (folderPath: string, newOnly: boolean) => {
             ? `${result.added ?? 0}권 추가, ${result.updated ?? 0}권 업데이트했습니다.`
             : "새 책이 없습니다."
           : `'${folderPath}' 폴더 스캔이 완료되었습니다.`,
-        fastLibraryScan.value
-          ? {
-              description: result.usedFastScan
-                ? "NTFS 변경 기록으로 확인했습니다."
-                : "일반 폴더 스캔으로 확인했습니다.",
-            }
-          : undefined,
       );
     } else {
       toast.error("폴더 스캔에 실패했습니다.", { description: result.error });
@@ -364,19 +354,6 @@ const generateMissingInfoFiles = async () => {
         >
       </CardHeader>
       <CardContent>
-        <SettingItem
-          class="mb-4"
-          label-for="fast-library-scan"
-          title="NTFS 고속 스캔"
-          subtitle="새 책 찾기와 폴더 재스캔에 적용합니다. 관리자 권한으로 실행하고 변경 기록을 사용할 수 있을 때만 고속으로 처리합니다."
-        >
-          <Switch
-            id="fast-library-scan"
-            v-model="fastLibraryScan"
-            :disabled="isScanningFolder"
-            @update:model-value="saveConfig('fastLibraryScan', $event)"
-          />
-        </SettingItem>
         <div class="space-y-3">
           <div
             v-if="libraryFolders.length === 0"
